@@ -1,0 +1,10 @@
+/target/
+/models/
+/bench/data/
+/bench/out/
+/bench/.venv*/
+__pycache__/
+.team/
+graphify-out/
+*.wav
+*.log
