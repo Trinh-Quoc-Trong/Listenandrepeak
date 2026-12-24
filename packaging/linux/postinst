@@ -1,0 +1,9 @@
+#!/bin/sh
+set -e
+if [ "$1" = configure ]; then
+    udevadm control --reload 2>/dev/null || true
+    modprobe uinput 2>/dev/null || true
+    udevadm trigger --action=change --name-match=uinput 2>/dev/null || true
+    # Tự chạy khi đăng nhập, cho mọi người dùng của máy.
+    systemctl --global enable app-io.github.listenandrepeak.App.service >/dev/null 2>&1 || true
+fi

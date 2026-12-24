@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/lar-core", "crates/lar-daemon"]
+members = ["crates/lar-core", "crates/lar-daemon", "crates/lar-ui"]
 exclude = ["spikes", "bench"]
 
 [workspace.package]

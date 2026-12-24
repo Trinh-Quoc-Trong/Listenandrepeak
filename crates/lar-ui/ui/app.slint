@@ -1,0 +1,168 @@
+import { AboutSlint, Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, Slider, Switch } from "std-widgets.slint";
+
+export struct MicRow { id: string, name: string, score: int, active: bool, pinned: bool }
+export struct KeyRow { name: string, trigger: string }
+
+component NavItem inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked;
+    height: 38px;
+    border-radius: 8px;
+    background: selected ? Palette.accent-background : ta.has-hover ? Palette.alternate-background : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.clicked(); }
+    Text { x: 14px; text: root.text; vertical-alignment: center; height: 100%; color: root.selected ? Palette.accent-foreground : Palette.foreground; }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Heading inherits Text { font-size: 20px; font-weight: 600; }
+component Note inherits Text { wrap: word-wrap; color: Palette.foreground.with-alpha(0.65); }
+
+component Row inherits HorizontalLayout {
+    in property <string> label;
+    in property <string> note;
+    spacing: 16px;
+    min-height: 40px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        Text { text: root.label; }
+        if root.note != "": Note { text: root.note; font-size: 11px; }
+    }
+    VerticalLayout { alignment: center; @children }
+}
+
+component Page inherits ScrollView {
+    VerticalLayout { padding: 24px; spacing: 14px; alignment: start; @children }
+}
+
+export component AppWindow inherits Window {
+    title: "Listenandrepeak";
+    icon: @image-url("icon.svg");
+    preferred-width: 760px;
+    preferred-height: 520px;
+    min-width: 600px;
+    min-height: 400px;
+    default-font-size: 14px;
+
+    in-out property <int> page;
+    in property <bool> connected;
+    in property <string> state;
+    in property <string> last-error;
+    in property <[KeyRow]> hotkeys;
+    in property <bool> tts-ready;
+    in property <bool> stt-ready;
+    in property <string> stt-backend;
+    in property <string> timing;
+    in property <int> download: -1;
+    in property <[string]> voices;
+    in-out property <int> voice;
+    in-out property <float> speed: 1;
+    in-out property <int> language;
+    in-out property <int> device;
+    in-out property <bool> cues;
+    in-out property <bool> restore;
+    in property <[MicRow]> mics;
+    in property <bool> auto-mic;
+
+    callback changed();
+    callback speak(string);
+    callback stop();
+    callback pin(string);
+    callback download-models();
+    callback start-daemon();
+
+    HorizontalLayout {
+        Rectangle {
+            width: 180px;
+            background: Palette.alternate-background.with-alpha(0.5);
+            VerticalLayout {
+                padding: 12px;
+                spacing: 4px;
+                alignment: start;
+                for t[i] in ["Chung", "Đọc", "Nhập giọng nói", "Model"]: NavItem {
+                    text: t;
+                    selected: root.page == i;
+                    clicked => { root.page = i; }
+                }
+            }
+        }
+
+        VerticalLayout {
+            if !root.connected: Rectangle {
+                background: #b3261e;
+                height: 48px;
+                HorizontalLayout {
+                    padding: 8px; padding-left: 24px; spacing: 12px;
+                    Text { text: "Phần chạy nền đang tắt."; color: white; vertical-alignment: center; horizontal-stretch: 1; }
+                    Button { text: "Khởi động"; clicked => { root.start-daemon(); } }
+                }
+            }
+
+            if root.page == 0: Page {
+                Heading { text: "Chung"; }
+                Row { label: "Trạng thái"; Text { text: root.state; } }
+                Heading { text: "Phím tắt"; font-size: 16px; }
+                for k in root.hotkeys: Row { label: k.name; Text { text: k.trigger; font-weight: 600; } }
+                if root.hotkeys.length == 0: Note { text: "Chưa có phím tắt nào. Khi app khởi động, Ubuntu hỏi bạn có cho phép không; hãy bấm Thêm."; }
+                Note { text: "Đổi phím: mở Cài đặt của Ubuntu, vào Ứng dụng, chọn Listenandrepeak, rồi Phím tắt toàn cục."; }
+                Row { label: "Trả lại clipboard cũ sau khi điền text"; Switch { checked <=> root.restore; toggled => { root.changed(); } } }
+                if root.timing != "": Note { text: root.timing; }
+                if root.last-error != "": Text { text: "Lỗi gần nhất: " + root.last-error; wrap: word-wrap; color: #d9534f; }
+                HorizontalLayout { alignment: start; AboutSlint { width: 140px; height: 70px; } }
+            }
+
+            if root.page == 1: Page {
+                Heading { text: "Đọc"; }
+                Row { label: "Giọng"; ComboBox { width: 220px; model: root.voices; current-index <=> root.voice; selected => { root.changed(); } } }
+                Row {
+                    label: "Tốc độ";
+                    HorizontalLayout {
+                        spacing: 10px;
+                        sl := Slider { width: 200px; minimum: 0.5; maximum: 2; step: 0.05; value <=> root.speed; released => { root.changed(); } }
+                        Text { width: 44px; text: round(root.speed * 100) / 100 + "×"; vertical-alignment: center; }
+                    }
+                }
+                Text { text: "Nghe thử"; }
+                sample := LineEdit { text: "Hôm nay chúng ta fine-tuning model trên GPU."; accepted(t) => { root.speak(t); } }
+                HorizontalLayout {
+                    spacing: 8px; alignment: start;
+                    Button { text: "Đọc"; primary: true; enabled: root.tts-ready; clicked => { root.speak(sample.text); } }
+                    Button { text: "Dừng"; clicked => { root.stop(); } }
+                }
+            }
+
+            if root.page == 2: Page {
+                Heading { text: "Nhập giọng nói"; }
+                Row { label: "Ngôn ngữ"; note: "Tiếng Việt vẫn nhận được thuật ngữ tiếng Anh xen vào."; ComboBox { width: 220px; model: ["Tiếng Việt", "Tiếng Anh", "Tự nhận"]; current-index <=> root.language; selected => { root.changed(); } } }
+                Row { label: "Tiếng báo khi bắt đầu và kết thúc"; Switch { checked <=> root.cues; toggled => { root.changed(); } } }
+                Heading { text: "Micro"; font-size: 16px; }
+                Note { text: "App tự chọn mic theo mức dùng thường xuyên và thời điểm kết nối gần nhất. Bấm Ghim để luôn dùng một mic."; }
+                if root.mics.length == 0: Text { text: "Không có mic nào đang kết nối."; }
+                for m in root.mics: Row {
+                    label: (m.active ? "● " : "") + m.name;
+                    note: (m.active ? "Đang chọn, " : "") + "điểm " + m.score;
+                    Button { text: m.pinned ? "Bỏ ghim" : "Ghim"; clicked => { root.pin(m.pinned ? "" : m.id); } }
+                }
+                if !root.auto-mic: Button { text: "Quay về tự chọn"; clicked => { root.pin(""); } }
+            }
+
+            if root.page == 3: Page {
+                Heading { text: "Model"; }
+                Row { label: "Đọc"; note: "ZeroTTS int8, giấy phép MIT"; Text { text: root.tts-ready ? "Sẵn sàng" : "Chưa sẵn sàng"; } }
+                Row { label: "Nhận dạng giọng nói"; note: "Cohere Transcribe 2.0, giấy phép Apache-2.0"; Text { text: root.stt-ready ? root.stt-backend : "Chưa sẵn sàng"; } }
+                Row { label: "Chạy nhận dạng trên"; ComboBox { width: 220px; model: ["Tự chọn", "GPU", "CPU"]; current-index <=> root.device; selected => { root.changed(); } } }
+                if root.download >= 0: VerticalLayout {
+                    spacing: 6px;
+                    Text { text: "Đang tải: " + root.download + " %"; }
+                    ProgressIndicator { progress: root.download / 100; }
+                }
+                if root.download < 0 && !(root.tts-ready && root.stt-ready): HorizontalLayout { alignment: start; Button { text: "Tải model (tối đa 2,5 GB)"; primary: true; enabled: root.connected; clicked => { root.download-models(); } } }
+                Note { text: "Mọi model chạy trên máy này. App chỉ dùng mạng khi bạn bấm Tải model."; }
+            }
+        }
+    }
+}

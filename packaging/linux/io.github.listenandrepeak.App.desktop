@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Listenandrepeak
+Comment=Đọc text bôi đen và nhập văn bản bằng giọng nói, chạy trên máy
+Exec=/usr/bin/lar-ui
+Icon=io.github.listenandrepeak.App
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=tts;stt;voice;giọng nói;đọc;
+StartupWMClass=io.github.listenandrepeak.App

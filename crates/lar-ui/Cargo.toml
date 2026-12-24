@@ -1,0 +1,12 @@
+[package]
+name = "lar-ui"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lar-core.workspace = true
+anyhow.workspace = true
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-software", "accessibility"] }
+
+[build-dependencies]
+slint-build = "1.19"

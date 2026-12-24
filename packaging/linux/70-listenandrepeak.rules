@@ -1,0 +1,2 @@
+# Người đang ngồi trước máy được tạo bàn phím ảo, để app dán text vào con trỏ.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"
