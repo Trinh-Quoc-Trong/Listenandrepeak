@@ -1,0 +1,70 @@
+//! Biểu tượng trên thanh trên cùng.
+use crate::app::App;
+use ksni::{MenuItem, blocking::TrayMethods, menu::StandardItem};
+use lar_core::ipc::State;
+use std::{sync::Arc, thread};
+
+struct Tray {
+    app: Arc<App>,
+    state: State,
+}
+
+pub fn open_window() {
+    let exe = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("lar-ui"))).filter(|p| p.exists());
+    match std::process::Command::new(exe.unwrap_or_else(|| "lar-ui".into())).spawn() {
+        Ok(mut c) => {
+            thread::spawn(move || c.wait());
+        }
+        Err(e) => eprintln!("không mở được cửa sổ: {e}"),
+    }
+}
+
+impl ksni::Tray for Tray {
+    fn id(&self) -> String {
+        lar_core::APP_ID.into()
+    }
+    fn title(&self) -> String {
+        "Listenandrepeak".into()
+    }
+    fn icon_name(&self) -> String {
+        match self.state {
+            State::Idle => "audio-input-microphone-symbolic",
+            State::Speaking => "audio-volume-high-symbolic",
+            State::Recording => "media-record-symbolic",
+            State::Transcribing => "content-loading-symbolic",
+        }
+        .into()
+    }
+    fn activate(&mut self, _: i32, _: i32) {
+        open_window();
+    }
+    fn watcher_offline(&self, _: ksni::OfflineReason) -> bool {
+        true // GNOME Shell khởi động lại thì chờ nó quay lại
+    }
+    fn menu(&self) -> Vec<MenuItem<Self>> {
+        let item = |label: &str, f: fn(&mut Tray)| StandardItem { label: label.into(), activate: Box::new(f), ..Default::default() }.into();
+        vec![
+            item(if self.state == State::Speaking { "Dừng đọc" } else { "Đọc text bôi đen" }, |t| t.app.toggle_speak()),
+            item(if self.state == State::Recording { "Dừng và điền text" } else { "Nhập giọng nói" }, |t| t.app.toggle_dictate()),
+            MenuItem::Separator,
+            item("Mở Listenandrepeak", |_| open_window()),
+            item("Thoát", |_| std::process::exit(0)),
+        ]
+    }
+}
+
+pub fn spawn(app: Arc<App>) {
+    thread::spawn(move || {
+        let tray = Tray { app: app.clone(), state: State::Idle };
+        match tray.assume_sni_available(true).spawn() {
+            Ok(h) => {
+                let mut st = State::Idle;
+                loop {
+                    st = app.wait_state(st);
+                    h.update(|t| t.state = st);
+                }
+            }
+            Err(e) => eprintln!("không có thanh biểu tượng: {e}"),
+        }
+    });
+}

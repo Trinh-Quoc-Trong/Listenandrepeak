@@ -1,1 +1,12 @@
+pub mod app;
+pub mod audio;
+pub mod hotkeys;
+pub mod insert;
+pub mod mics;
+pub mod models;
+pub mod notify;
+pub mod server;
+pub mod stretch;
+pub mod stt;
+pub mod tray;
 pub mod tts;

@@ -19,3 +19,15 @@ serde_json.workspace = true
 ort = "=2.0.0-rc.15"
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }
 fastrand = "2"
+transcribe-cpp = { version = "0.6", default-features = false, features = ["vulkan"] }
+pipewire = { version = "0.10", features = ["v0_3_49"] }
+rtrb = "0.4"
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+evdev = "0.13"
+ashpd = { version = "0.14", default-features = false, features = ["tokio", "global_shortcuts"] }
+tokio = { version = "1", features = ["macros", "rt", "time"] }
+futures-util = "0.3"
+zbus = { version = "6", default-features = false, features = ["tokio"] }
+ksni = { version = "0.3", features = ["blocking"] }
+ureq = "3"
+sha2 = "0.10"
