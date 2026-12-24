@@ -1,0 +1,9 @@
+[package]
+name = "stt-bench"
+version = "0.1.0"
+edition = "2024"
+[workspace]
+[dependencies]
+transcribe-cpp = { version = "0.6", default-features = false, features = ["vulkan"] }
+hound = "3"
+serde_json = "1"

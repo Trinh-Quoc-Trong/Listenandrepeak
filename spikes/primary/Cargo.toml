@@ -1,0 +1,10 @@
+[package]
+name = "spike-primary"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+x11rb = { version = "0.14", features = ["xfixes"] }
+
+[workspace]
