@@ -16,6 +16,8 @@ pub enum Request {
     StopSpeak,
     /// Bắt đầu thu, hoặc dừng thu rồi điền text.
     ToggleDictate,
+    /// Chép lại câu vừa nói vào clipboard, khi lần dán bị hụt.
+    CopyLast,
     Status,
     SetConfig { config: Config },
     DownloadModels,

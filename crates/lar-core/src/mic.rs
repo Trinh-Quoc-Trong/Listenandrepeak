@@ -50,7 +50,9 @@ fn transport(k: Kind) -> f64 {
 
 /// Điểm của mọi thiết bị dùng được.
 pub fn scores(mics: &[Mic]) -> Vec<(String, f64)> {
-    let ok: Vec<&Mic> = mics.iter().filter(|m| m.usable && !m.silent).collect();
+    // Mic câm chỉ bị bỏ khi còn mic khác: thà thử lại còn hơn báo không có mic.
+    let all_silent = mics.iter().filter(|m| m.usable).all(|m| m.silent);
+    let ok: Vec<&Mic> = mics.iter().filter(|m| m.usable && (all_silent || !m.silent)).collect();
     let max_u = ok.iter().map(|m| usage(m)).fold(0.0, f64::max);
     ok.iter()
         .map(|m| {

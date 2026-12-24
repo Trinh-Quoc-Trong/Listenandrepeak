@@ -12,6 +12,14 @@ pub struct Inserter {
     kbd: Option<VirtualDevice>,
 }
 
+enum Old {
+    Files(Vec<std::path::PathBuf>),
+    Html(String, Option<String>),
+    Text(String),
+    Image(arboard::ImageData<'static>),
+    Nothing,
+}
+
 pub enum Outcome {
     Pasted,
     /// Text đang nằm trong clipboard, người dùng tự dán.
@@ -27,17 +35,37 @@ pub fn selected_text() -> Result<String> {
 }
 
 impl Inserter {
+    /// Đặt `LAR_NO_UINPUT` khi chạy thử, để không gửi phím vào cửa sổ đang dùng.
     pub fn new() -> Result<Inserter> {
-        let kbd = keyboard().map_err(|e| eprintln!("không tạo được bàn phím ảo: {e:#}")).ok();
+        let kbd = (if std::env::var_os("LAR_NO_UINPUT").is_some() { Err(anyhow::anyhow!("đã tắt")) } else { keyboard() }).map_err(|e| eprintln!("không tạo được bàn phím ảo: {e:#}")).ok();
         Ok(Inserter { clip: Clipboard::new().context("không mở được clipboard")?, kbd })
     }
     pub fn can_paste(&self) -> bool {
         self.kbd.is_some()
     }
 
+    pub fn copy(&mut self, text: &str) -> Result<()> {
+        Ok(self.clip.set_text(text)?)
+    }
+
+    /// Lấy dạng giàu thông tin nhất trước: file, text có định dạng, text, ảnh.
+    fn backup(&mut self) -> Old {
+        if let Ok(f) = self.clip.get().file_list() {
+            return Old::Files(f);
+        }
+        let text = self.clip.get_text().ok();
+        match self.clip.get().html() {
+            Ok(h) => Old::Html(h, text),
+            Err(_) => match (text, self.clip.get_image()) {
+                (Some(t), _) => Old::Text(t),
+                (None, Ok(i)) => Old::Image(i),
+                _ => Old::Nothing,
+            },
+        }
+    }
+
     pub fn insert(&mut self, text: &str, restore: bool) -> Result<Outcome> {
-        let old_text = self.clip.get().clipboard(arboard::LinuxClipboardKind::Clipboard).text().ok();
-        let old_image = if old_text.is_none() { self.clip.get_image().ok() } else { None };
+        let old = if restore && self.kbd.is_some() { self.backup() } else { Old::Nothing };
         let old_primary = self.clip.get().clipboard(Primary).text().ok();
         self.clip.set().clipboard(arboard::LinuxClipboardKind::Clipboard).exclude_from_history().text(text)?;
         let Some(k) = &mut self.kbd else { return Ok(Outcome::CopiedOnly) };
@@ -52,10 +80,13 @@ impl Inserter {
         if restore {
             // Không có tín hiệu "đã dán xong", nên chờ đủ lâu cho app chậm.
             sleep(Duration::from_millis(600));
-            if let Some(t) = old_text {
-                self.clip.set().clipboard(arboard::LinuxClipboardKind::Clipboard).exclude_from_history().text(t)?;
-            } else if let Some(i) = old_image {
-                self.clip.set_image(i)?;
+            let set = self.clip.set().exclude_from_history();
+            match old {
+                Old::Files(f) => set.file_list(&f)?,
+                Old::Html(h, t) => set.html(h, t)?,
+                Old::Text(t) => set.text(t)?,
+                Old::Image(i) => set.image(i)?,
+                Old::Nothing => {}
             }
             match old_primary {
                 Some(t) => self.clip.set().clipboard(Primary).text(t)?,

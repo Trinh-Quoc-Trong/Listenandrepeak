@@ -54,6 +54,7 @@ async fn session(app: &App) -> anyhow::Result<End> {
     let session = portal.create_session(CreateSessionOptions::default()).await?;
     let mut on = portal.receive_activated().await?;
     let mut off = portal.receive_deactivated().await?;
+    let mut closed = session.receive_closed().await?;
     let mut changed = portal.receive_shortcuts_changed().await?;
     let keys = [
         NewShortcut::new(SPEAK, "Đọc text bôi đen, bấm lại để dừng").preferred_trigger("LOGO+ALT+r"),
@@ -72,11 +73,15 @@ async fn session(app: &App) -> anyhow::Result<End> {
 
     let mut speak = Debounce::default();
     let t0 = std::time::Instant::now();
+    let mut watch = false;
     loop {
         tokio::select! {
             Some(e) = on.next() => match e.shortcut_id() {
                 SPEAK => if speak.pressed(t0.elapsed()) { app.toggle_speak() },
-                DICTATE => app.dictate_pressed(),
+                DICTATE => {
+                    app.dictate_pressed();
+                    watch = true;
+                }
                 _ => {}
             },
             Some(e) = off.next() => match e.shortcut_id() {
@@ -85,6 +90,8 @@ async fn session(app: &App) -> anyhow::Result<End> {
                 _ => {}
             },
             Some(e) = changed.next() => show(e.shortcuts()),
+            _ = tokio::time::sleep(Duration::from_millis(50)), if watch => watch = app.dictate_tick(),
+            Some(_) = closed.next() => return Ok(End::PortalGone),
             Some(_) = owner.next() => return Ok(End::PortalGone),
             else => return Ok(End::PortalGone),
         }

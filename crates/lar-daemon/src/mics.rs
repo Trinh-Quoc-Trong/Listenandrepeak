@@ -110,7 +110,9 @@ impl Mics {
     pub fn silent(&mut self, id: &str, t: u64) {
         self.log.entry(id.into()).or_default().silent_at = Some(t);
     }
-    fn save(&self) {
+    fn save(&mut self) {
+        // Thiết bị đã rút mà chưa từng dùng thì không cần nhớ.
+        self.log.retain(|id, e| !e.uses.is_empty() || self.now.iter().any(|s| s.id == *id));
         if let Ok(b) = serde_json::to_vec_pretty(&self.log)
             && let Err(e) = write_atomic(&self.path, &b)
         {

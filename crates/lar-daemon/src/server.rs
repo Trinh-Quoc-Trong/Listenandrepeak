@@ -63,6 +63,7 @@ fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
         Request::Speak { text } => app.speak(text, t0),
         Request::StopSpeak => app.stop_speak(),
         Request::ToggleDictate => app.toggle_dictate(),
+        Request::CopyLast => app.copy_last(),
         Request::Status => return Response::Status { status: Box::new(app.status()) },
         Request::SetConfig { config } => {
             if let Err(e) = app.set_config(config) {

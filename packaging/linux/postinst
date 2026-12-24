@@ -6,4 +6,7 @@ if [ "$1" = configure ]; then
     udevadm trigger --action=change --name-match=uinput 2>/dev/null || true
     # Tự chạy khi đăng nhập, cho mọi người dùng của máy.
     systemctl --global enable app-io.github.listenandrepeak.App.service >/dev/null 2>&1 || true
+    deb-systemd-invoke --user daemon-reload >/dev/null 2>&1 || true
+    # Nâng cấp: chạy lại bản mới nếu bản cũ đang chạy.
+    [ -z "$2" ] || deb-systemd-invoke --user restart app-io.github.listenandrepeak.App.service >/dev/null 2>&1 || true
 fi

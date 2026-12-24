@@ -46,6 +46,7 @@ impl ksni::Tray for Tray {
         vec![
             item(if self.state == State::Speaking { "Dừng đọc" } else { "Đọc text bôi đen" }, |t| t.app.toggle_speak()),
             item(if self.state == State::Recording { "Dừng và điền text" } else { "Nhập giọng nói" }, |t| t.app.toggle_dictate()),
+            item("Chép lại câu vừa nói", |t| t.app.copy_last()),
             MenuItem::Separator,
             item("Mở Listenandrepeak", |_| open_window()),
             item("Thoát", |_| std::process::exit(0)),

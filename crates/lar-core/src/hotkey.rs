@@ -1,7 +1,8 @@
 //! Biến sự kiện phím thô thành lệnh thu âm.
 //!
 //! Mutter có hai hành vi phải xử lý: giữ phím sinh nhiều `Pressed` (autorepeat), và nếu
-//! nhả Super/Alt trước phím chính thì không có `Released`.
+//! nhả Super/Alt trước phím chính thì không có `Released`. Khi đó autorepeat cũng ngừng, nên
+//! việc autorepeat ngừng được xem là đã nhả phím.
 use std::time::Duration;
 
 /// Khoảng cách tối đa giữa hai `Pressed` của cùng một lần giữ (trễ autorepeat đầu tiên là 500 ms).
@@ -21,11 +22,16 @@ pub struct PushToTalk {
     held: bool,
     started: Duration,
     last_press: Option<Duration>,
+    /// Khoảng cách autorepeat đo được trong lần giữ này.
+    interval: Option<Duration>,
 }
 
 impl PushToTalk {
     pub fn pressed(&mut self, now: Duration) -> Option<Action> {
         let repeat = self.held && self.last_press.is_some_and(|l| now.saturating_sub(l) < REPEAT_GAP);
+        // Khoảng đầu tiên là trễ khởi động của autorepeat, không phải chu kỳ, nên có thể rất dài.
+        let gap = self.last_press.map(|l| now.saturating_sub(l));
+        self.interval = if repeat { gap } else { None };
         self.last_press = Some(now);
         self.held = true;
         if repeat {
@@ -46,6 +52,23 @@ impl PushToTalk {
             return Some(Action::Stop);
         }
         None
+    }
+    pub fn held(&self) -> bool {
+        self.held && self.recording
+    }
+    /// Đã có autorepeat, cần gọi `tick` đều.
+    fn watching(&self) -> bool {
+        self.held && self.recording && self.interval.is_some()
+    }
+    /// Phát hiện nhả phím khi portal không báo: autorepeat đã có rồi ngừng.
+    pub fn tick(&mut self, now: Duration) -> Option<Action> {
+        let (Some(i), Some(l)) = (self.interval.filter(|_| self.watching()), self.last_press) else { return None };
+        if now.saturating_sub(l) < (i * 4).clamp(Duration::from_millis(250), REPEAT_GAP) {
+            return None;
+        }
+        self.held = false;
+        self.recording = false;
+        Some(Action::Stop)
     }
     /// Gọi khi việc thu dừng vì lý do khác, ví dụ quá thời gian hoặc mất mic.
     pub fn reset(&mut self) {
@@ -99,6 +122,20 @@ mod tests {
         p.pressed(ms(500));
         p.pressed(ms(533));
         assert_eq!(p.pressed(ms(2500)), Some(Stop));
+    }
+    #[test]
+    fn nha_modifier_truoc_thi_tu_dung() {
+        let mut p = PushToTalk::default();
+        p.pressed(ms(0));
+        assert_eq!(p.tick(ms(400)), None, "chưa có autorepeat thì chưa kết luận");
+        for t in (500..2000).step_by(30) {
+            p.pressed(ms(t));
+            assert_eq!(p.tick(ms(t + 20)), None);
+        }
+        assert_eq!(p.tick(ms(2300)), Some(Stop));
+        assert_eq!(p.tick(ms(2400)), None);
+        assert_eq!(p.released(ms(2500)), None);
+        assert_eq!(p.pressed(ms(2600)), Some(Start), "bấm lại ngay thì thu câu mới");
     }
     #[test]
     fn het_gio_roi_bam_lai_thi_thu_moi() {

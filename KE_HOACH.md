@@ -33,13 +33,13 @@ App chạy nền trên máy, offline 100%, có hai tính năng:
 
 | Chỉ số | Ngưỡng | Kết quả [Đo] |
 |---|---|---|
-| Từ lúc nhận lệnh đọc đến mẫu audio đầu tiên | p95 < 200 ms | 44–96 ms (5 lần) |
-| Từ lúc bấm dừng đến khi về trạng thái rảnh | p95 < 50 ms | 24–31 ms, gồm cả CLI |
-| Nhận dạng sau khi dừng nói, GPU đã rảnh 4 s | p95 < 700 ms | 130–341 ms, cộng 120 ms thu đuôi câu |
-| CPU khi rảnh | < 1% một nhân | 0,5% |
+| Từ lúc nhận lệnh đọc đến mẫu audio đầu tiên | p95 < 200 ms | 35–42 ms khi dùng liên tục (30 lần), 41–120 ms khi vừa dừng lần trước |
+| Từ lúc bấm dừng đến khi về trạng thái rảnh | p95 < 50 ms | 24–32 ms, gồm cả CLI |
+| Nhận dạng sau khi dừng nói, GPU đã rảnh 4 s | p95 < 700 ms | 441–498 ms cho câu 8 s, đã gồm 120 ms thu đuôi câu (3 lần) |
+| CPU khi rảnh | < 1% một nhân | 0,3% |
 | Từ lúc mở cửa sổ đến khi có dữ liệu | < 500 ms | 175 ms, RAM 25 MB |
 | VRAM | ≤ 4 GB | 1,7 GB |
-| Chạy liên tục 8 giờ | Không crash, RAM không tăng | Chưa đo |
+| Chạy liên tục 8 giờ | Không crash, RAM không tăng | Chưa đo. Đọc 150 câu liền: RAM dừng ở 746 MB |
 
 Các số trên đo với loa ảo và mic ảo (`tests/e2e.sh`). Tai nghe Bluetooth cộng thêm độ trễ riêng.
 
@@ -101,7 +101,9 @@ packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 4. Sau khi dán 600 ms, app trả lại clipboard cũ.
 5. App bỏ qua đoạn im lặng, để model không tự bịa chữ.
 6. Mỗi lần nói tối đa 60 s.
-7. App không ghi nội dung nói hoặc đọc vào log.
+7. App không ghi nội dung nói hoặc đọc vào log. App giữ câu vừa nói trong RAM để bạn chép lại khi dán hụt.
+8. Nếu bạn nhả Super hoặc Alt trước, Ubuntu không báo nhả phím. App tự dừng thu khi phím ngừng lặp (khoảng 250 ms).
+9. Nếu mic bị rút khi đang thu, app nhận dạng phần đã nói và báo cho bạn.
 
 ### Chọn mic
 
@@ -124,6 +126,7 @@ packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 
 ### Bản sau
 
+- [ ] Tìm cách biết phím Super hoặc Alt còn được giữ trước khi dán. Hiện app chỉ chờ 200 ms.
 - [ ] Chạy liên tục 8 giờ, đo RAM.
 - [ ] Đo WER trên giọng của bạn.
 - [ ] Thử tai nghe Bluetooth có mic.

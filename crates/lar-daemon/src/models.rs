@@ -96,20 +96,17 @@ fn fetch(dir: &Path, f: &ModelFile, progress: &dyn Fn(u64)) -> Result<()> {
     let dst = dir.join(f.path);
     let part = dir.join(format!("{}.part", f.path));
     fs::create_dir_all(dst.parent().context("đường dẫn model")?)?;
-    let mut last = None;
-    // Mạng rớt giữa chừng: thử lại từ chỗ đã có.
-    for _ in 0..5 {
-        match pull(f, &part, progress) {
-            Ok(()) => {
-                last = None;
-                break;
-            }
-            Err(e) => last = Some(e),
+    // Mạng rớt giữa chừng: tải tiếp từ chỗ đã có. Chỉ bỏ cuộc sau 5 lần liền không thêm được gì.
+    let len = || fs::metadata(&part).map_or(0, |m| m.len());
+    let mut stuck = 0;
+    loop {
+        let before = len();
+        let Err(e) = pull(f, &part, progress) else { break };
+        stuck = if len() > before { 0 } else { stuck + 1 };
+        if stuck == 5 {
+            return Err(e.context(format!("tải {} thất bại", f.path)));
         }
         std::thread::sleep(std::time::Duration::from_secs(2));
-    }
-    if let Some(e) = last {
-        return Err(e.context(format!("tải {} thất bại", f.path)));
     }
     let mut h = Sha256::new();
     std::io::copy(&mut File::open(&part)?, &mut h)?;
@@ -135,6 +132,8 @@ fn pull(f: &ModelFile, part: &Path, progress: &dyn Fn(u64)) -> Result<()> {
         .user_agent("model-downloader")
         .timeout_connect(Some(std::time::Duration::from_secs(20)))
         .timeout_recv_response(Some(std::time::Duration::from_secs(30)))
+        // Hết giờ thì `fetch` tải tiếp; nhờ vậy kết nối treo không giữ việc tải mãi.
+        .timeout_recv_body(Some(std::time::Duration::from_secs(120)))
         .build()
         .into();
     let mut req = agent.get(format!("https://huggingface.co/{}", f.url));

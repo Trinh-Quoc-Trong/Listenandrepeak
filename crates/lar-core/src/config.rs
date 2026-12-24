@@ -36,12 +36,16 @@ impl Default for Config {
 }
 
 impl Config {
-    /// File chưa có hoặc hỏng thì dùng mặc định; file hỏng không bị ghi đè ở đây.
+    /// File chưa có hoặc hỏng thì dùng mặc định. File hỏng được chép sang `.bak`,
+    /// vì lần lưu kế tiếp sẽ ghi đè nó.
     pub fn load(p: &Path) -> Config {
-        std::fs::read_to_string(p)
-            .ok()
-            .and_then(|s| toml::from_str::<Config>(&s).ok())
-            .unwrap_or_default()
+        let Ok(s) = std::fs::read_to_string(p) else { return Config::default() };
+        toml::from_str::<Config>(&s)
+            .unwrap_or_else(|e| {
+                eprintln!("file cài đặt hỏng, dùng mặc định: {e}");
+                let _ = std::fs::copy(p, p.with_extension("toml.bak"));
+                Config::default()
+            })
             .sanitized()
     }
     pub fn save(&self, p: &Path) -> io::Result<()> {
@@ -84,6 +88,7 @@ mod tests {
         assert_eq!(Config::load(&p), c);
         std::fs::write(&p, "voice = [hỏng").unwrap();
         assert_eq!(Config::load(&p), Config::default());
+        assert!(p.with_extension("toml.bak").exists());
         std::fs::remove_dir_all(p.parent().unwrap()).unwrap();
     }
     #[test]

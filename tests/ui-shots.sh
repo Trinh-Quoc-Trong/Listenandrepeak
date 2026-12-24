@@ -2,7 +2,7 @@
 # Chụp 4 trang của cửa sổ trên màn hình X ảo: tests/ui-shots.sh <ảnh ra.png>
 O=$(realpath -m "$1"); T=$(mktemp -d); mkdir -m700 "$T/run"; export PIPEWIRE_RUNTIME_DIR=$XDG_RUNTIME_DIR
 Xvfb :98 -screen 0 800x560x24 >/dev/null 2>&1 & X=$!; sleep 0.7
-E="env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS DISPLAY=:98 XDG_RUNTIME_DIR=$T/run XDG_CONFIG_HOME=$T/c XDG_STATE_HOME=$T/s"
+E="env -u WAYLAND_DISPLAY -u DBUS_SESSION_BUS_ADDRESS LAR_NO_UINPUT=1 DISPLAY=:98 XDG_RUNTIME_DIR=$T/run XDG_CONFIG_HOME=$T/c XDG_STATE_HOME=$T/s"
 $E target/release/lar daemon --no-hotkeys 2>/dev/null & D=$!; sleep 5
 for p in 0 1 2 3; do
   $E LAR_UI_TIMING=1 target/release/lar-ui $p & U=$!; sleep 1.6

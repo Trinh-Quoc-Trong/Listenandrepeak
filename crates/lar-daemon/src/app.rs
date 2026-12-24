@@ -1,6 +1,6 @@
 //! Trạng thái chung và hai luồng việc: đọc, nhập giọng nói.
 use crate::{
-    audio::{Audio, PLAY_RATE, REC_RATE, Source},
+    audio::{Audio, Recording, PLAY_RATE, REC_RATE, Source},
     insert::{self, Inserter, Outcome},
     mics::{Mics, unix},
     models, notify,
@@ -37,8 +37,9 @@ enum Speak {
     Reload,
 }
 enum Dictate {
-    Start,
+    Start { mic: Source, rec: Recording, at: Instant },
     Stop(Instant),
+    CopyLast,
     Reload,
 }
 
@@ -288,31 +289,73 @@ impl App {
         };
         self.dictate(a);
     }
-    fn dictate(&self, a: Option<Action>) {
-        let _ = match a {
-            Some(Action::Start) => {
-                self.stop_speak(); // loa im thì mic mới sạch
-                self.dict_tx.send(Dictate::Start)
-            }
-            Some(Action::Stop) => self.dict_tx.send(Dictate::Stop(Instant::now())),
-            None => Ok(()),
+    /// Trả `true` nếu còn phải theo dõi việc giữ phím.
+    pub fn dictate_tick(&self) -> bool {
+        let (a, held) = {
+            let mut p = self.ptt.lock().unwrap();
+            (p.tick(self.born.elapsed()), p.held())
         };
+        self.dictate(a);
+        held
+    }
+
+    fn dictate(&self, a: Option<Action>) {
+        match a {
+            Some(Action::Start) => {
+                if let Err(e) = self.start_recording() {
+                    self.ptt.lock().unwrap().reset();
+                    self.fail("Không nhập được giọng nói", &e);
+                }
+            }
+            Some(Action::Stop) => drop(self.dict_tx.send(Dictate::Stop(Instant::now()))),
+            None => {}
+        }
+    }
+
+    /// Mở mic ngay tại đây, không chờ câu trước nhận dạng xong, nên không mất đầu câu.
+    fn start_recording(&self) -> Result<()> {
+        let (ready, pinned) = self.edit(|s| (s.stt_ready, s.config.pinned_mic.clone()));
+        if !ready {
+            anyhow::bail!("model nhận dạng chưa sẵn sàng, hãy thử lại sau vài giây");
+        }
+        let mic = self.mics.lock().unwrap().choose(&pinned, unix()).context("không có mic nào đang kết nối")?;
+        self.stop_speak(); // loa im thì mic mới sạch
+        self.edit(|s| s.state = State::Recording);
+        let rec = self.audio.record(&mic.id);
+        let _ = self.dict_tx.send(Dictate::Start { mic, rec, at: Instant::now() });
+        Ok(())
+    }
+
+    pub fn copy_last(&self) {
+        let _ = self.dict_tx.send(Dictate::CopyLast);
     }
 
     fn dictate_loop(&self, rx: Receiver<Dictate>) {
         let mut ins = Inserter::new().map_err(|e| eprintln!("{e:#}")).ok();
         let mut engine = None;
+        let mut last = String::new();
         self.load_stt(&mut engine);
         while let Ok(c) = rx.recv() {
             match c {
                 Dictate::Reload => self.load_stt(&mut engine),
                 Dictate::Stop(_) => {}
-                Dictate::Start => {
-                    let r = self.dictate_one(&rx, &mut engine, &mut ins);
+                Dictate::CopyLast => {
+                    if let (false, Some(i)) = (last.is_empty(), &mut ins)
+                        && let Err(e) = i.copy(&last)
+                    {
+                        self.fail("Không chép được", &e);
+                    }
+                }
+                Dictate::Start { mic, rec, at } => {
+                    let mut reload = false;
+                    let r = self.dictate_one(&rx, &mic, &rec, at, &mut engine, &mut ins, &mut last, &mut reload);
+                    self.audio.stop_record(&rec);
                     self.edit(|s| s.state = State::Idle);
                     if let Err(e) = r {
-                        self.ptt.lock().unwrap().reset();
                         self.fail("Không nhập được giọng nói", &e);
+                    }
+                    if reload {
+                        self.load_stt(&mut engine);
                     }
                 }
             }
@@ -322,6 +365,7 @@ impl App {
         if !models::stt_present(&self.models) {
             return;
         }
+        self.edit(|s| s.stt_ready = false);
         *engine = None; // trả VRAM trước khi nạp bản mới
         let r = Stt::load(&self.models, &self.config().stt_device);
         self.edit(|s| {
@@ -334,16 +378,25 @@ impl App {
         }
     }
 
-    fn dictate_one(&self, rx: &Receiver<Dictate>, engine: &mut Option<Stt>, ins: &mut Option<Inserter>) -> Result<()> {
+    #[allow(clippy::too_many_arguments)]
+    fn dictate_one(
+        &self,
+        rx: &Receiver<Dictate>,
+        mic: &Source,
+        rec: &Recording,
+        started: Instant,
+        engine: &mut Option<Stt>,
+        ins: &mut Option<Inserter>,
+        last: &mut String,
+        reload: &mut bool,
+    ) -> Result<()> {
         let cfg = self.config();
         let stt = engine.as_mut().context("model nhận dạng chưa sẵn sàng")?;
-        let mic = self.mics.lock().unwrap().choose(&cfg.pinned_mic, unix()).context("không có mic nào đang kết nối")?;
         self.edit(|s| s.state = State::Recording);
-        let pcm_rx = self.audio.record(&mic.id);
-        let started = Instant::now();
         let mut pcm: Vec<f32> = Vec::with_capacity(REC_RATE as usize * 10);
         let mut stop_at: Option<Instant> = None;
         let mut heard = false;
+        let mut lost = false;
         let mut awake: Option<Instant> = None;
         loop {
             // Audio vẫn vào hàng chờ trong lúc này, nên không mất mẫu nào.
@@ -351,40 +404,51 @@ impl App {
                 stt.keep_awake();
                 awake = Some(Instant::now());
             }
-            match rx.try_recv() {
-                Ok(Dictate::Stop(t)) => stop_at = stop_at.or(Some(t)),
-                Ok(Dictate::Reload) | Ok(Dictate::Start) | Err(_) => {}
+            // Sau `Stop` thì không đọc lệnh nữa: lệnh kế tiếp thuộc về câu sau.
+            if stop_at.is_none() {
+                match rx.try_recv() {
+                    Ok(Dictate::Stop(t)) => stop_at = Some(t),
+                    Ok(Dictate::Reload) => *reload = true,
+                    _ => {}
+                }
             }
-            if stop_at.is_some_and(|t| t.elapsed() >= TAIL) {
-                break;
-            }
-            if started.elapsed() > MAX_RECORD {
+            if stop_at.is_none() && started.elapsed() > MAX_RECORD {
                 self.ptt.lock().unwrap().reset();
                 notify::show("Đã dừng thu âm", "Mỗi lần nói tối đa 60 giây.");
-                break;
+                stop_at = Some(Instant::now());
             }
-            match pcm_rx.recv_timeout(Duration::from_millis(10)) {
-                Ok(x) => {
+            match rec.rx.recv_timeout(Duration::from_millis(10)) {
+                // Lệnh dừng có thể được xử lý muộn; phần thu sau lúc dừng phải bị bỏ.
+                Ok((t, _)) if stop_at.is_some_and(|s| t > s + TAIL) => break,
+                Ok((_, x)) => {
                     // Mic Bluetooth gửi toàn số 0 trong lúc đổi profile.
                     if !heard && x.iter().any(|v| *v != 0.0) {
                         heard = true;
-                        if cfg.cues {
+                        if cfg.cues && stop_at.is_none() {
                             self.cue(880.0);
                         }
                     }
                     pcm.extend(x);
                 }
+                Err(RecvTimeoutError::Timeout) if stop_at.is_some_and(|t| t.elapsed() >= TAIL) => break,
                 Err(RecvTimeoutError::Timeout) => {}
-                Err(RecvTimeoutError::Disconnected) => break,
+                Err(RecvTimeoutError::Disconnected) => {
+                    lost = stop_at.is_none();
+                    break;
+                }
             }
         }
-        self.audio.stop_record();
+        self.audio.stop_record(rec);
+        if lost {
+            self.ptt.lock().unwrap().reset();
+            notify::show("Mic đã ngắt kết nối", &mic.name);
+        }
         let stopped = stop_at.unwrap_or_else(Instant::now);
         if !heard {
             // Bấm nhầm rất ngắn thì không kết luận mic hỏng.
-            if started.elapsed() > Duration::from_secs(2) {
+            if !lost && stopped.duration_since(started) > Duration::from_secs(2) {
                 self.mics.lock().unwrap().silent(&mic.id, unix());
-                anyhow::bail!("mic \"{}\" không có tín hiệu; lần sau app sẽ thử mic khác", mic.name);
+                anyhow::bail!("mic \"{}\" không có tín hiệu, hãy kiểm tra nút tắt tiếng", mic.name);
             }
             return Ok(());
         }
@@ -400,6 +464,7 @@ impl App {
         if text.is_empty() {
             return Ok(());
         }
+        last.clone_from(&text);
         if let Some(d) = MODIFIER_GUARD.checked_sub(stopped.elapsed()) {
             thread::sleep(d);
         }

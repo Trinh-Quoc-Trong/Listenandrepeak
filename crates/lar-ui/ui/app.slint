@@ -71,6 +71,7 @@ export component AppWindow inherits Window {
     callback changed();
     callback speak(string);
     callback stop();
+    callback copy-last();
     callback pin(string);
     callback download-models();
     callback start-daemon();
@@ -139,6 +140,7 @@ export component AppWindow inherits Window {
                 Heading { text: "Nhập giọng nói"; }
                 Row { label: "Ngôn ngữ"; note: "Tiếng Việt vẫn nhận được thuật ngữ tiếng Anh xen vào."; ComboBox { width: 220px; model: ["Tiếng Việt", "Tiếng Anh", "Tự nhận"]; current-index <=> root.language; selected => { root.changed(); } } }
                 Row { label: "Tiếng báo khi bắt đầu và kết thúc"; Switch { checked <=> root.cues; toggled => { root.changed(); } } }
+                Row { label: "Câu vừa nói"; note: "Dùng khi text không vào đúng chỗ."; Button { text: "Chép vào clipboard"; enabled: root.connected; clicked => { root.copy-last(); } } }
                 Heading { text: "Micro"; font-size: 16px; }
                 Note { text: "App tự chọn mic theo mức dùng thường xuyên và thời điểm kết nối gần nhất. Bấm Ghim để luôn dùng một mic."; }
                 if root.mics.length == 0: Text { text: "Không có mic nào đang kết nối."; }

@@ -28,9 +28,19 @@ pub struct Source {
     pub kind: Kind,
 }
 
+/// Một khúc audio thu được, kèm lúc nhận.
+pub type Chunk = (Instant, Vec<f32>);
+
+/// Một lần thu. Kênh `rx` đóng khi mic bị rút hoặc không mở được.
+pub struct Recording {
+    id: u64,
+    pub rx: mpsc::Receiver<Chunk>,
+}
+
 enum Cmd {
     Play(bool),
-    Record(Option<(String, mpsc::Sender<Vec<f32>>)>),
+    Record { id: u64, target: String, tx: mpsc::Sender<Chunk> },
+    StopRecord(u64),
 }
 
 struct Shared {
@@ -100,7 +110,11 @@ impl Audio {
                 let _ = p.push(x);
             }
             self.shared.pushed.fetch_add(n as u64, SeqCst);
-            *self.shared.last_active.lock().unwrap() = Instant::now();
+            drop(p);
+            let last = std::mem::replace(&mut *self.shared.last_active.lock().unwrap(), Instant::now());
+            if last.elapsed() > Duration::from_secs(1) {
+                let _ = self.tx.send(Cmd::Play(true)); // stream có thể đã bị tắt vì rảnh
+            }
             pcm = &pcm[n..];
         }
         !cancelled()
@@ -131,13 +145,15 @@ impl Audio {
         *self.shared.first.lock().unwrap()
     }
 
-    pub fn record(&self, source: &str) -> mpsc::Receiver<Vec<f32>> {
+    pub fn record(&self, source: &str) -> Recording {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
         let (tx, rx) = mpsc::channel();
-        let _ = self.tx.send(Cmd::Record(Some((source.to_owned(), tx))));
-        rx
+        let id = NEXT.fetch_add(1, Relaxed);
+        let _ = self.tx.send(Cmd::Record { id, target: source.to_owned(), tx });
+        Recording { id, rx }
     }
-    pub fn stop_record(&self) {
-        let _ = self.tx.send(Cmd::Record(None));
+    pub fn stop_record(&self, r: &Recording) {
+        let _ = self.tx.send(Cmd::StopRecord(r.id));
     }
 }
 
@@ -192,13 +208,18 @@ fn run(
             .register()
     };
 
-    let play = pw::stream::StreamRc::new(core.clone(), "Listenandrepeak", properties! {
+    let mut props = properties! {
         *pw::keys::MEDIA_TYPE => "Audio",
         *pw::keys::MEDIA_CATEGORY => "Playback",
         *pw::keys::MEDIA_ROLE => "Accessibility",
         *pw::keys::NODE_LATENCY => "480/48000",
         *pw::keys::APP_NAME => "Listenandrepeak",
-    })?;
+    };
+    // Chỉ dùng khi chạy thử, để không phát ra loa thật.
+    if let Ok(t) = std::env::var("LAR_TEST_SINK") {
+        props.insert("target.object", t);
+    }
+    let play = pw::stream::StreamRc::new(core.clone(), "Listenandrepeak", props)?;
     let s = shared.clone();
     let mut popped = 0u64;
     let _play_l = play
@@ -247,6 +268,10 @@ fn run(
         &mut [spa::pod::Pod::from_bytes(&fmt).context("pod")?],
     )?;
 
+    // Chỉ mở stream thu khi người dùng nói, để biểu báo mic của hệ thống đúng sự thật.
+    type Rec = (String, pw::stream::StreamRc, pw::stream::StreamListener<Option<mpsc::Sender<Chunk>>>);
+    let rec: Rc<RefCell<HashMap<u64, Rec>>> = Rc::default();
+
     // Danh sách mic.
     let registry = core.get_registry_rc()?;
     let found: Rc<RefCell<HashMap<u32, Source>>> = Rc::default();
@@ -255,6 +280,7 @@ fn run(
         let (found, on) = (found.clone(), on.clone());
         Rc::new(move || on(found.borrow().values().cloned().collect()))
     };
+    let rec2 = rec.clone();
     let (f1, p1, f2, p2) = (found.clone(), publish.clone(), found, publish.clone());
     let _reg_l = registry
         .add_listener_local()
@@ -278,28 +304,27 @@ fn run(
             p1();
         })
         .global_remove(move |id| {
-            if f2.borrow_mut().remove(&id).is_some() {
+            let gone = f2.borrow_mut().remove(&id);
+            if let Some(g) = gone {
+                // Mic bị rút: đóng kênh để bên thu biết ngay.
+                let dead: Vec<Rec> = rec2.borrow_mut().extract_if(|_, r| r.0 == g.id).map(|x| x.1).collect();
+                dead.into_iter().for_each(close_capture);
                 p2();
             }
         })
         .register();
 
-    // Chỉ mở stream thu khi người dùng nói, để biểu báo mic của hệ thống đúng sự thật.
-    type Rec = (pw::stream::StreamRc, pw::stream::StreamListener<mpsc::Sender<Vec<f32>>>);
-    let rec: Rc<RefCell<Option<Rec>>> = Rc::default();
     let (c2, play2) = (core.clone(), play.clone());
     let _rx = rx.attach(ml.loop_(), move |c| match c {
         Cmd::Play(on) => {
             let _ = play2.set_active(on);
         }
-        Cmd::Record(None) => {
-            if let Some((s, l)) = rec.borrow_mut().take() {
-                drop(l);
-                let _ = s.disconnect();
-            }
+        Cmd::StopRecord(id) => {
+            let r = rec.borrow_mut().remove(&id);
+            r.into_iter().for_each(close_capture);
         }
-        Cmd::Record(Some((target, tx))) => match open_capture(&c2, &target, tx) {
-            Ok(r) => *rec.borrow_mut() = Some(r),
+        Cmd::Record { id, target, tx } => match open_capture(&c2, &target, tx) {
+            Ok((s, l)) => drop(rec.borrow_mut().insert(id, (target, s, l))),
             Err(e) => eprintln!("không mở được mic: {e:#}"),
         },
     });
@@ -319,11 +344,16 @@ fn run(
     Ok(())
 }
 
+fn close_capture<T>((_, s, l): (String, pw::stream::StreamRc, T)) {
+    drop(l);
+    let _ = s.disconnect();
+}
+
 fn open_capture(
     core: &pw::core::CoreRc,
     target: &str,
-    tx: mpsc::Sender<Vec<f32>>,
-) -> Result<(pw::stream::StreamRc, pw::stream::StreamListener<mpsc::Sender<Vec<f32>>>)> {
+    tx: mpsc::Sender<Chunk>,
+) -> Result<(pw::stream::StreamRc, pw::stream::StreamListener<Option<mpsc::Sender<Chunk>>>)> {
     let st = pw::stream::StreamRc::new(core.clone(), "Listenandrepeak (thu âm)", properties! {
         *pw::keys::MEDIA_TYPE => "Audio",
         *pw::keys::MEDIA_CATEGORY => "Capture",
@@ -333,15 +363,24 @@ fn open_capture(
         "target.object" => target,
         // Rút mic giữa chừng thì dừng, không tự nhảy sang nguồn khác (có thể là tiếng loa).
         "node.dont-reconnect" => "true",
+        "node.dont-fallback" => "true",
     })?;
     let l = st
-        .add_local_listener_with_user_data(tx)
+        .add_local_listener_with_user_data(Some(tx))
+        .state_changed(|_, tx, _, new| {
+            if let pw::stream::StreamState::Error(e) = &new {
+                eprintln!("mic báo lỗi: {e}");
+            }
+            if matches!(new, pw::stream::StreamState::Error(_) | pw::stream::StreamState::Unconnected) {
+                *tx = None;
+            }
+        })
         .process(|st, tx| {
             let Some(mut b) = st.dequeue_buffer() else { return };
             let Some(d) = b.datas_mut().first_mut() else { return };
             let (off, n) = (d.chunk().offset() as usize, d.chunk().size() as usize);
-            if let Some(raw) = d.data().and_then(|r| r.get(off..off + n)) {
-                let _ = tx.send(raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect());
+            if let (Some(tx), Some(raw)) = (tx, d.data().and_then(|r| r.get(off..off + n))) {
+                let _ = tx.send((Instant::now(), raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect()));
             }
         })
         .register()?;

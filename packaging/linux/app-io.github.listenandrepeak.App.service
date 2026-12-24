@@ -2,6 +2,9 @@
 Description=Listenandrepeak: đọc text và nhập giọng nói
 PartOf=graphical-session.target
 After=graphical-session.target pipewire.service wireplumber.service
+# Không chạy ở màn hình đăng nhập của GDM.
+ConditionUser=!@system
+ConditionEnvironment=!XDG_SESSION_CLASS=greeter
 StartLimitIntervalSec=120
 StartLimitBurst=5
 

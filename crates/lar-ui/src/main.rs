@@ -163,7 +163,11 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     let (sh, t) = (shown.clone(), tx.clone());
     ui.on_pin(move |id| {
-        let config = Config { pinned_mic: id.into(), ..sh.borrow().status.config.clone() };
+        let mut sh = sh.borrow_mut();
+        let config = Config { pinned_mic: id.into(), ..sh.status.config.clone() };
+        sh.status.config = config.clone();
+        sh.status.mics.clear(); // buộc vẽ lại danh sách ở lần cập nhật sau
+        sh.edited = Some(Instant::now());
         let _ = t.send(Request::SetConfig { config });
     });
     let t = tx.clone();
@@ -172,6 +176,8 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_stop(move || drop(t.send(Request::StopSpeak)));
     let t = tx.clone();
     ui.on_download_models(move || drop(t.send(Request::DownloadModels)));
+    let t = tx.clone();
+    ui.on_copy_last(move || drop(t.send(Request::CopyLast)));
     ui.on_start_daemon(|| {
         thread::spawn(|| {
             let unit = format!("app-{}.service", lar_core::APP_ID);
