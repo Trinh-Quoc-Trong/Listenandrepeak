@@ -61,4 +61,22 @@ def dictate():
     return f"{out} ms; «{clip()}»"
 
 
-run([("đọc", read), ("tua, tạm dừng, nghe tiếp", seek), ("nghe lại từ lịch sử", replay), ("nhập giọng nói", dictate)])
+def exclusive():
+    """Đang nói thì không đọc. Đoạn bôi đen bị từ chối lúc đang nói phải được đọc ở lần bấm sau."""
+    select(TEXT * 3)
+    d.ok("toggle_speak")
+    old = d.until(lambda s: s["state"] == "speaking")["player"]["id"]
+    time.sleep(0.5)
+    d.ok("toggle_dictate")
+    select("Đoạn mới, bôi đen trong lúc đang nói.")
+    x = record(0.6, lambda: d.call("toggle_speak"))
+    assert d.st["state"] == "recording" and peak(x[-24000:]) < 1e-3, (d.st["state"], peak(x[-24000:]))
+    d.ok("toggle_dictate")
+    d.idle()
+    d.ok("toggle_speak")
+    new = d.until(lambda s: s["state"] == "speaking")["player"]["id"]
+    d.ok("stop_speak")
+    assert new != old, "đọc tiếp bản cũ, không đọc đoạn mới bôi đen"
+
+
+run([("đọc", read), ("tua, tạm dừng, nghe tiếp", seek), ("nghe lại từ lịch sử", replay), ("nhập giọng nói", dictate), ("đọc và nói loại trừ nhau", exclusive)])

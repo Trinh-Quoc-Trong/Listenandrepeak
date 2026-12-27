@@ -296,8 +296,8 @@ impl App {
             _ if !new && midway => self.resume()?,
             Ok(t) if t.is_empty() => notify::show("Chưa có gì để đọc", "Bôi đen một đoạn text rồi bấm lại."),
             Ok(t) => {
-                self.deck.lock().unwrap().seen.clone_from(&t);
                 self.speak(&t, t0)?;
+                self.deck.lock().unwrap().seen = t; // bị từ chối (đang thu âm) thì lần bấm sau vẫn là đoạn mới
             }
             Err(e) => self.fail("Không đọc được đoạn bôi đen", &e),
         }
