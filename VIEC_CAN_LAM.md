@@ -31,6 +31,7 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 - [x] Icon riêng ở khay hệ thống, không còn trùng icon micro của hệ thống.
 - [x] `agy` tấn công và phản biện: 14 phát hiện, xem [phan-bien-03.md](docs/review/phan-bien-03.md).
 - [x] Benchmark bản cuối, gồm phần song ngữ: [benchmark-model.md](docs/benchmark-model.md).
+- [x] Đưa lên GitHub, repo private.
 
 ### 0.1.1
 
