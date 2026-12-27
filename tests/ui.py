@@ -157,7 +157,7 @@ def settings():
     xui.click(*TALK)
     time.sleep(0.5)
     shot("noi")
-    xui.click(702, 291)
+    xui.click(756, 291)
     d.until(lambda s: s["config"]["stt_language"] == "en", 2)
     xui.click(808, 345)
     d.until(lambda s: s["config"]["cues"] != c["cues"], 2)
