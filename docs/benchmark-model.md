@@ -82,6 +82,25 @@ Tập đo: `tech` 250 clip YouTube công nghệ (vi-asr-tech-test), `cs_med` 120
 
 18 clip `tech` phát vào mic ảo theo thời gian thực: từ lúc dừng nói đến lúc có text là 299 ms (p50), 451 ms (p95). Con số này gồm 120 ms thu đuôi câu và thời gian chờ bạn nhả phím. 9 câu giống hệt kết quả đọc thẳng từ file. 9 câu còn lại lệch một vài từ, có câu tốt hơn và có câu kém hơn.
 
+## GPU hay CPU
+
+Đo ngày 2026-12-27, RTX 3060 và i5-14400F. Kết luận: **nhận dạng chạy bằng GPU, đọc chạy bằng CPU**. Chế độ Auto làm đúng như vậy.
+
+| Nhận dạng (tập `tech`) | WER | Từ Anh đúng | Độ trễ p50 |
+|---|---|---|---|
+| **GPU, Cohere 2.0 2B** | **20,97%** | **71,6%** | **74 ms** |
+| CPU, Cohere 2.0 Nano | 26,91% | 62,4% | 188 ms |
+
+| Đọc, ZeroTTS (24 câu) | Tiếng đầu tiên p50 / p95 | RTF p50 | VRAM thêm | Thư viện thêm |
+|---|---|---|---|---|
+| **CPU int8, 4 luồng** | 43 / 58 ms | 0,27 | 0 | 0 |
+| GPU fp32, CUDA | 42 / 44 ms | 0,22 | 1,8 GB | 2,5 GB |
+
+- GPU không làm tiếng đầu tiên đến sớm hơn đáng kể. CPU đã tạo audio nhanh gấp khoảng 3,7 lần tốc độ nghe.
+- Đọc bằng GPU cộng với nhận dạng bằng GPU cần khoảng 3,5 GB VRAM, sát trần 4 GB, và chỉ chạy trên NVIDIA.
+- Lợi ích duy nhất của GPU khi đọc là nhẹ CPU. Trong app, việc đọc tốn 0,68 giây CPU cho mỗi giây audio.
+- Hai dòng ở bảng đọc đo bằng thư viện Python của ZeroTTS, không phải code Rust của app.
+
 ## Giới hạn của phép đo
 
 - Clip `tech` bị cắt ngắn và transcript có lỗi, nên WER của mọi model đều cao. Chỉ dùng tập này để so sánh giữa các model.

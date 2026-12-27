@@ -1,6 +1,6 @@
 # Kế hoạch: Listenandrepeak
 
-Phiên bản 0.3, ngày 2026-12-27. Trạng thái: app 0.2.0 chạy trên Ubuntu, còn chờ thử với mic thật. Việc đang mở nằm trong [VIEC_CAN_LAM.md](VIEC_CAN_LAM.md).
+Phiên bản 0.3, ngày 2026-12-27. Trạng thái: app 0.2.3 chạy trên Ubuntu, còn chờ thử với mic thật. Việc đang mở nằm trong [VIEC_CAN_LAM.md](VIEC_CAN_LAM.md).
 
 Nhãn dùng trong file:
 
@@ -108,7 +108,7 @@ packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 5. App bỏ qua đoạn im lặng, để model không tự bịa chữ.
 6. Mỗi lần nói tối đa 60 s.
 7. App không ghi nội dung nói hoặc đọc vào log. App giữ câu vừa nói trong RAM để bạn chép lại khi dán hụt.
-8. Nếu bạn nhả Ctrl, Alt hoặc Shift trước, Ubuntu không báo nhả phím. App tự dừng thu khi phím ngừng lặp (khoảng 250 ms).
+8. Nếu bạn nhả Ctrl, Alt hoặc Shift trước, Ubuntu không báo nhả phím. Phím ngừng lặp thì app thu tiếp đến khi bạn im lặng 0,5 s, nhưng không quá 5 s. Nhờ vậy, chạm phím khác khi đang giữ phím nói không làm mất câu.
 9. Nếu mic bị rút khi đang thu, app nhận dạng phần đã nói và báo cho bạn.
 10. App lưu bản đã đọc vào `~/.local/share/listenandrepeak/history`, chỉ bạn mở được. Bạn có thể tắt việc lưu trong Cài đặt.
 11. Mở cửa sổ lần nữa thì cửa sổ mới thay cửa sổ cũ và giữ nguyên tab cùng text đang gõ.
@@ -132,7 +132,8 @@ Mọi phép thử chạy trong môi trường tách hẳn khỏi phiên của b�
 | `cargo test --release` | Logic phím, tách đoạn, chấm điểm mic, lịch sử, giao thức |
 | `tests/sandbox.sh python3 tests/basic.py <wav>` | Đọc, tua, nghe lại, nhận dạng |
 | `tests/sandbox.sh python3 tests/ui.py` | 12 thao tác chuột và phím trên cửa sổ thật |
-| `tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py` | Hai phím tắt, bấm và giữ |
+| `tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py` | Hai phím tắt: bấm, giữ, chạm phím khác khi đang nói |
+| `MONITOR2=1440x1000 tests/sandbox.sh tests/gnome.sh python3 tests/monitors.py` | Kéo cửa sổ giữa hai màn hình khác tỉ lệ |
 | `tests/sandbox.sh python3 tests/attack.py <nhóm>` | Bấm dồn dập, dữ liệu hỏng, rút mic, tắt PipeWire, đầy ổ đĩa |
 
 ## 6. Rủi ro

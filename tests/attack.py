@@ -149,7 +149,8 @@ def race_flood_controls():
     s = d.st
     out.append(f"ngay sau flood: state={s['state']} stream mic={capture_streams()} lỗi={s['last_error'][:50]!r}")
     d.ok("stop_speak")
-    if s["state"] == "recording":
+    time.sleep(3)  # các câu còn trong hàng chờ cũng báo "recording"; bấm lúc này là mở câu mới
+    if d.st["state"] == "recording":
         d.ok("toggle_dictate")
     try:
         s = d.until(lambda s: s["state"] == "idle", 20)
@@ -737,14 +738,10 @@ def hist_corrupt_files():
             res[h["id"] % 1000 if h["id"] >= 7e12 else "thật"] = (r["kind"], p and (p["ready_ms"], p["total_ms"], p["complete"]))
             d.ok("stop_speak")
         out.append(f"play từng bản: {res}")
-        e = [h for h in items if h["id"] == ids["e"]]
-        if e:
-            # bản chunks_done=0 mà audio đã có: đọc tiếp có nhân đôi đoạn 0 không?
-            d.ok("play", id=ids["e"])
-            s = d.until(lambda s: s["player"] and s["player"]["complete"], 20)
-            out.append(f"bản chunks_done=0: tổng {s['player']['total_ms']} ms, gốc {m['ms']} ms")
-            if s["player"]["total_ms"] > m["ms"] * 1.4:
-                out.append(bug("bản chunks_done=0 có sẵn audio: tạo lại đoạn 0 và nối thêm vào cuối (audio nhân đôi). Chỉ xảy ra với file tạo tay vì save() bỏ qua chunks_done=0"))
+        # App không bao giờ ghi ra bản chunks_done=0, nên phải từ chối và xóa nó, không đọc nhân đôi đoạn 0.
+        assert res.get(ids["e"] % 1000, ("error",))[0] == "error", res
+        assert ids["e"] not in [h["id"] for h in hist(d)], "bản chunks_done=0 còn trong danh sách"
+        assert res["thật"][0] == "ok", res
         assert alive(d)
         return " | ".join(out)
     finally:
@@ -820,7 +817,8 @@ def hist_partial_resume():
     d = reset(D())
     A = para(14, "P")
     d.ok("speak", text=A)
-    s = d.until(lambda s: s["player"] and s["player"]["ready_ms"] > 3000 and not s["player"]["complete"], 15)
+    # Đoạn đầu dài khoảng 3,5 s. Phải có ít nhất một đoạn trọn vẹn thì app mới lưu.
+    s = d.until(lambda s: s["player"] and s["player"]["ready_ms"] > 6000 and not s["player"]["complete"], 15)
     d.ok("speak", text="Đoạn B ngắn.")
     d.idle(20)
     time.sleep(1.5)
@@ -1141,7 +1139,7 @@ CASES = [(f.__name__, f) for f in [
     input_weird_text, ipc_malformed,
     cfg_change_mid_speak, cfg_change_tts_threads, cfg_change_mid_dictate, cfg_missing_models,
     hist_corrupt_files, hist_readonly_dir, hist_kill9_mid_write, hist_partial_resume, hist_disk_full, hist_edge_cases,
-    hw_kill_sink, hw_kill_mic, hw_kill_pipewire,
+    hw_kill_mic, hw_kill_sink, hw_kill_pipewire,  # hw_kill_sink diệt cả mic ảo nên phải chạy sau hw_kill_mic
     perf_cpu_idle_paused, perf_100a, perf_pos_ms_sync,
 ]]
 

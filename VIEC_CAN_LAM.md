@@ -12,6 +12,9 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 
 ## Để sau
 
+- [ ] Tắt "Trả lại clipboard cũ" rồi nói một câu: phím đọc sẽ đọc chính câu đó.
+- [ ] Nghe lại bản có giọng khác giọng đang chọn, dừng rồi bấm phím đọc: app đọc đoạn bôi đen, không nghe tiếp.
+- [ ] App giữ vùng bôi đen bị treo thì hai phím tắt bị chặn, có lần 24 s.
 - [ ] Khi có mic: đo xem tiếng đọc còn dư trong loa Bluetooth (trễ khoảng 0,16 s) có lọt vào đầu câu nói không.
 - [ ] Chạy liên tục 8 giờ, xem RAM và lỗi.
 - [ ] Điền text khi còn giữ Ctrl/Alt/Shift: hiện app chờ 200 ms, vẫn có thể hụt. Khi hụt, bấm **Chép vào clipboard** ở tab Nói.
@@ -21,6 +24,17 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 - [ ] Bản cho Ubuntu cũ hơn 26.04 (gói hiện cần glibc 2.43), Linux khác (KDE, X11), rồi Windows, macOS.
 
 ## Đã xong
+
+### 0.2.3
+
+- [x] Giữ phím nói mà chạm phím khác: app vẫn thu đủ câu và không đọc chen vào.
+- [x] Dùng nút trong cửa sổ khi đang nói, hoặc tạm dừng bằng nút: đoạn mới bôi đen không bị bỏ qua.
+- [x] Kéo cửa sổ sang màn hình có tỉ lệ khác không còn hình rác.
+- [x] Cài đặt ghi rõ: Auto dùng GPU rời, phần đọc chạy bằng CPU.
+
+### 0.2.2
+
+- [x] Bỏ dòng dung lượng và dòng độ trễ ở tab Đọc; nút ngôn ngữ là VI, EN, Auto.
 
 ### 0.2.1
 
