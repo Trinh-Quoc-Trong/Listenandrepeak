@@ -10,10 +10,24 @@ use std::{
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Request {
-    /// Đọc đoạn đang bôi đen, hoặc dừng nếu đang đọc.
+    /// Đọc đoạn đang bôi đen. Nếu đang đọc: chuyển sang đoạn mới bôi đen, không có thì dừng.
     ToggleSpeak,
     Speak { text: String },
+    /// Dừng tại chỗ; `Resume` nghe tiếp từ đó.
     StopSpeak,
+    Resume,
+    TogglePause,
+    /// Tới một thời điểm của bản đang mở.
+    Seek { ms: u64 },
+    /// Lùi (âm) hoặc tới (dương) so với chỗ đang nghe.
+    Skip { ms: i64 },
+    /// Nghe lại một bản trong danh sách, từ đầu.
+    Play { id: u64 },
+    History,
+    DeleteHistory { id: u64 },
+    ClearHistory,
+    /// Xin Ubuntu cho dùng phím tắt, khi lần trước bị từ chối.
+    BindHotkeys,
     /// Bắt đầu thu, hoặc dừng thu rồi điền text.
     ToggleDictate,
     /// Chép lại câu vừa nói vào clipboard, khi lần dán bị hụt.
@@ -46,6 +60,29 @@ pub struct VoiceInfo {
     pub name: String,
 }
 
+/// Bản đang mở trong trình phát, kể cả khi đã dừng.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct PlayerInfo {
+    pub id: u64,
+    pub title: String,
+    pub pos_ms: u64,
+    /// Phần đã có audio, tua được tới đây.
+    pub ready_ms: u64,
+    /// Độ dài cả bản; là số ước lượng khi `complete` sai.
+    pub total_ms: u64,
+    pub complete: bool,
+}
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct HistoryItem {
+    pub id: u64,
+    pub title: String,
+    pub voice: String,
+    /// Giây Unix.
+    pub at: u64,
+    pub ms: u64,
+    pub complete: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Status {
@@ -54,6 +91,9 @@ pub struct Status {
     pub stt_ready: bool,
     pub stt_backend: String,
     pub hotkeys: Vec<(String, String)>,
+    pub player: Option<PlayerInfo>,
+    /// Đổi mỗi khi danh sách bản đã đọc đổi, để cửa sổ biết lúc cần lấy lại.
+    pub history_rev: u64,
     pub mics: Vec<MicInfo>,
     pub voices: Vec<VoiceInfo>,
     pub config: Config,
@@ -71,6 +111,7 @@ pub struct Status {
 pub enum Response {
     Ok,
     Status { status: Box<Status> },
+    History { items: Vec<HistoryItem>, bytes: u64, limit: u64 },
     Error { message: String },
 }
 

@@ -1,5 +1,7 @@
 pub mod app;
 pub mod audio;
+pub mod clip;
+pub mod history;
 pub mod hotkeys;
 pub mod insert;
 pub mod mics;

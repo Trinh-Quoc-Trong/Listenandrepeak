@@ -1,5 +1,5 @@
 //! Nhận lệnh từ CLI và cửa sổ cài đặt qua Unix socket.
-use crate::app::App;
+use crate::{app::App, history::LIMIT};
 use anyhow::{Result, bail};
 use lar_core::{ipc::{Request, Response}, paths};
 use std::{
@@ -58,19 +58,69 @@ fn handle(app: &Arc<App>, mut s: UnixStream) -> Result<()> {
 }
 
 fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
-    match r {
+    let r = match r {
         Request::ToggleSpeak => app.toggle_speak(),
-        Request::Speak { text } => app.speak(text, t0),
-        Request::StopSpeak => app.stop_speak(),
-        Request::ToggleDictate => app.toggle_dictate(),
-        Request::CopyLast => app.copy_last(),
-        Request::Status => return Response::Status { status: Box::new(app.status()) },
-        Request::SetConfig { config } => {
-            if let Err(e) = app.set_config(config) {
-                return Response::Error { message: format!("{e:#}") };
-            }
+        Request::Speak { text } => {
+            app.note_selection();
+            app.speak(&text, t0)
         }
-        Request::DownloadModels => app.download(),
+        Request::StopSpeak => {
+            app.stop_speak();
+            Ok(())
+        }
+        Request::Resume => {
+            app.note_selection();
+            app.resume()
+        }
+        Request::TogglePause => {
+            app.note_selection();
+            app.toggle_pause()
+        }
+        Request::Play { id } => {
+            app.note_selection();
+            app.play_history(id)
+        }
+        Request::Seek { ms } => {
+            app.seek(|_| ms.min(i64::MAX as u64) as i64);
+            Ok(())
+        }
+        Request::Skip { ms } => {
+            app.seek(|at| at.saturating_add(ms));
+            Ok(())
+        }
+        Request::History => {
+            let (items, bytes) = app.history();
+            return Response::History { items, bytes, limit: LIMIT };
+        }
+        Request::DeleteHistory { id } => {
+            app.delete_history(Some(id));
+            Ok(())
+        }
+        Request::ClearHistory => {
+            app.delete_history(None);
+            Ok(())
+        }
+        Request::ToggleDictate => {
+            app.toggle_dictate();
+            Ok(())
+        }
+        Request::CopyLast => {
+            app.copy_last();
+            Ok(())
+        }
+        Request::Status => return Response::Status { status: Box::new(app.status()) },
+        Request::SetConfig { config } => app.set_config(config),
+        Request::DownloadModels => {
+            app.download();
+            Ok(())
+        }
+        Request::BindHotkeys => {
+            app.ask_hotkeys.notify_one();
+            Ok(())
+        }
+    };
+    match r {
+        Ok(()) => Response::Ok,
+        Err(e) => Response::Error { message: format!("{e:#}") },
     }
-    Response::Ok
 }

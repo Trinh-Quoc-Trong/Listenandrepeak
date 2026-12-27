@@ -44,7 +44,12 @@ impl ksni::Tray for Tray {
     fn menu(&self) -> Vec<MenuItem<Self>> {
         let item = |label: &str, f: fn(&mut Tray)| StandardItem { label: label.into(), activate: Box::new(f), ..Default::default() }.into();
         vec![
-            item(if self.state == State::Speaking { "Dừng đọc" } else { "Đọc text bôi đen" }, |t| t.app.toggle_speak()),
+            if self.state == State::Speaking {
+                item("Tạm dừng đọc", |t| t.app.stop_speak())
+            } else {
+                item("Đọc text bôi đen", |t| t.app.report(t.app.toggle_speak()))
+            },
+            item("Nghe tiếp", |t| t.app.report(t.app.resume())),
             item(if self.state == State::Recording { "Dừng và điền text" } else { "Nhập giọng nói" }, |t| t.app.toggle_dictate()),
             item("Chép lại câu vừa nói", |t| t.app.copy_last()),
             MenuItem::Separator,

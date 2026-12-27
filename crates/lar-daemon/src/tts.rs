@@ -50,6 +50,7 @@ pub struct Tts {
     slots: Vec<Slot>,
     tok: Tokenizer,
     voice: Vec<f32>,
+    voice_name: String,
     voices_dir: std::path::PathBuf,
     rng: fastrand::Rng,
 }
@@ -83,6 +84,7 @@ impl Tts {
             slots: slots(&meta["streaming_decode"])?,
             tok: Tokenizer::from_file(dir.join("tokenizer.json")).map_err(anyhow::Error::msg)?,
             voice: vec![],
+            voice_name: String::new(),
             voices_dir: dir.join("voices"),
             rng: fastrand::Rng::new(),
         };
@@ -97,11 +99,15 @@ impl Tts {
     }
 
     pub fn set_voice(&mut self, name: &str) -> Result<()> {
+        if self.voice_name == name {
+            return Ok(());
+        }
         let p = self.voices_dir.join(name).join("voice.bin");
         let raw = std::fs::read(&p).with_context(|| format!("không có giọng {name}"))?;
         let v: Vec<f32> = raw.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).collect();
         ensure!(!v.is_empty() && v.len() % D == 0 && raw.len() % 4 == 0, "file giọng {name} sai kích thước");
         self.voice = v;
+        self.voice_name = name.to_owned();
         Ok(())
     }
 

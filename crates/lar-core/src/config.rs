@@ -18,6 +18,8 @@ pub struct Config {
     /// Khôi phục clipboard cũ sau khi dán.
     pub restore_clipboard: bool,
     pub tts_threads: usize,
+    /// Lưu các bản đã đọc để nghe lại.
+    pub history: bool,
 }
 
 impl Default for Config {
@@ -31,6 +33,7 @@ impl Default for Config {
             cues: true,
             restore_clipboard: true,
             tts_threads: 4,
+            history: true,
         }
     }
 }

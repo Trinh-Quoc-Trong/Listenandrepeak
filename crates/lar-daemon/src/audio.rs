@@ -18,8 +18,11 @@ use std::{
 
 pub const PLAY_RATE: u32 = 48_000;
 pub const REC_RATE: u32 = 16_000;
-/// 20 s audio chờ phát: đủ để model chạy trước, không giữ quá nhiều RAM.
-const RING: usize = PLAY_RATE as usize * 20;
+const RING: usize = PLAY_RATE as usize * 2;
+/// Chỉ đưa trước 0,5 s vào hàng chờ: đủ để không vấp khi máy bận, và đổi tốc độ có tác dụng ngay.
+const AHEAD: usize = PLAY_RATE as usize / 2;
+/// Loa Bluetooth có thể mất 1–2 s để thức dậy; lâu hơn mức này là không có loa nào nhận audio.
+const STALL: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Source {
@@ -44,14 +47,23 @@ enum Cmd {
 }
 
 struct Shared {
-    /// Tổng số mẫu đã đưa vào hàng chờ.
+    /// Tổng số mẫu đã đưa vào hàng chờ, và đã lấy ra.
     pushed: AtomicU64,
+    popped: AtomicU64,
     /// Mọi mẫu có số thứ tự nhỏ hơn mốc này phải bị bỏ.
     drop_to: AtomicU64,
     /// Số mẫu thật đã phát kể từ lần `begin` gần nhất.
     played: AtomicU64,
     first: Mutex<Option<Instant>>,
     last_active: Mutex<Instant>,
+}
+
+#[derive(PartialEq, Debug, Clone, Copy)]
+pub enum Push {
+    Done,
+    Cancelled,
+    /// Không có loa nào lấy audio.
+    Stalled,
 }
 
 pub struct Audio {
@@ -67,6 +79,7 @@ impl Audio {
         let (tx, rx) = pw::channel::channel();
         let shared = Arc::new(Shared {
             pushed: 0.into(),
+            popped: 0.into(),
             drop_to: 0.into(),
             played: 0.into(),
             first: Mutex::new(None),
@@ -93,19 +106,45 @@ impl Audio {
         let _ = self.tx.send(Cmd::Play(true));
     }
 
-    /// Đưa mẫu vào hàng chờ. Trả `false` nếu `cancelled` thành đúng.
-    pub fn push(&self, mut pcm: &[f32], cancelled: &dyn Fn() -> bool) -> bool {
-        while !pcm.is_empty() {
+    /// Số mẫu đã đưa vào mà chưa phát.
+    pub fn ahead(&self) -> usize {
+        let gone = self.shared.popped.load(SeqCst).max(self.shared.drop_to.load(SeqCst));
+        self.shared.pushed.load(SeqCst).saturating_sub(gone) as usize
+    }
+
+    /// Chờ đến khi hàng chờ còn dưới `below` mẫu.
+    fn wait_below(&self, below: usize, cancelled: &dyn Fn() -> bool) -> Push {
+        let (mut last, mut since) = (self.shared.popped.load(SeqCst), Instant::now());
+        while self.ahead() >= below {
             if cancelled() {
-                return false;
+                return Push::Cancelled;
+            }
+            let now = self.shared.popped.load(SeqCst);
+            if now != last {
+                (last, since) = (now, Instant::now());
+            } else if since.elapsed() > STALL {
+                return Push::Stalled;
+            }
+            *self.shared.last_active.lock().unwrap() = Instant::now();
+            thread::sleep(Duration::from_millis(5));
+        }
+        Push::Done
+    }
+
+    /// Đưa mẫu vào hàng chờ.
+    pub fn push(&self, mut pcm: &[f32], cancelled: &dyn Fn() -> bool) -> Push {
+        while !pcm.is_empty() {
+            let r = self.wait_below(AHEAD, cancelled);
+            if r != Push::Done {
+                return r;
             }
             let mut p = self.prod.lock().unwrap();
-            let n = p.slots().min(pcm.len());
-            if n == 0 {
-                drop(p);
-                thread::sleep(Duration::from_millis(5));
-                continue;
+            // Kiểm tra trong lúc giữ khóa: `flush` của người bấm dừng cũng cần khóa này,
+            // nên không mẫu nào lọt vào sau khi đã dừng.
+            if cancelled() {
+                return Push::Cancelled;
             }
+            let n = p.slots().min(pcm.len());
             for &x in &pcm[..n] {
                 let _ = p.push(x);
             }
@@ -115,24 +154,17 @@ impl Audio {
             if last.elapsed() > Duration::from_secs(1) {
                 let _ = self.tx.send(Cmd::Play(true)); // stream có thể đã bị tắt vì rảnh
             }
+            if n == 0 {
+                thread::sleep(Duration::from_millis(5)); // hàng chờ còn đầy mẫu bị bỏ
+            }
             pcm = &pcm[n..];
         }
-        !cancelled()
+        Push::Done
     }
 
     /// Chờ phát hết hàng chờ.
-    pub fn drain(&self, cancelled: &dyn Fn() -> bool) {
-        loop {
-            let empty = {
-                let p = self.prod.lock().unwrap();
-                p.slots() == p.buffer().capacity()
-            };
-            if empty || cancelled() {
-                return;
-            }
-            *self.shared.last_active.lock().unwrap() = Instant::now();
-            thread::sleep(Duration::from_millis(5));
-        }
+    pub fn drain(&self, cancelled: &dyn Fn() -> bool) -> Push {
+        self.wait_below(1, cancelled)
     }
 
     /// Bỏ ngay mọi mẫu chưa phát.
@@ -221,7 +253,6 @@ fn run(
     }
     let play = pw::stream::StreamRc::new(core.clone(), "Listenandrepeak", props)?;
     let s = shared.clone();
-    let mut popped = 0u64;
     let _play_l = play
         .add_local_listener::<()>()
         .process(move |st, _| {
@@ -230,9 +261,9 @@ fn run(
             let Some(d) = b.datas_mut().first_mut() else { return };
             let mut n = 0;
             if let Some(out) = d.data() {
-                let stale = s.drop_to.load(SeqCst).saturating_sub(popped) as usize;
+                let stale = s.drop_to.load(SeqCst).saturating_sub(s.popped.load(Relaxed)) as usize;
                 if stale > 0 && let Ok(c) = cons.read_chunk(stale.min(cons.slots())) {
-                    popped += c.len() as u64;
+                    s.popped.fetch_add(c.len() as u64, SeqCst);
                     c.commit_all();
                 }
                 let max = out.len() / 4;
@@ -248,7 +279,7 @@ fn run(
                     }
                     .to_le_bytes();
                 }
-                popped += real;
+                s.popped.fetch_add(real, SeqCst);
                 // `try_lock`: luồng realtime không được chờ khóa.
                 if real > 0 && s.played.fetch_add(real, Relaxed) == 0 && let Ok(mut f) = s.first.try_lock() {
                     *f = Some(Instant::now());

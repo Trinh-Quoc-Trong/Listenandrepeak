@@ -14,8 +14,13 @@ impl Stretch {
         Stretch { speed: speed as f64, buf: vec![], pos: 0.0, tail: vec![] }
     }
 
+    /// Đổi tốc độ giữa chừng, không làm đứt tiếng.
+    pub fn set_speed(&mut self, speed: f32) {
+        self.speed = speed as f64;
+    }
+
     pub fn push(&mut self, x: &[f32], out: &mut Vec<f32>) {
-        if (self.speed - 1.0).abs() < 0.01 {
+        if (self.speed - 1.0).abs() < 0.01 && self.buf.is_empty() && self.tail.is_empty() {
             out.extend_from_slice(x);
             return;
         }

@@ -12,6 +12,10 @@ pub fn config_file() -> PathBuf {
 pub fn models_dir() -> PathBuf {
     base("XDG_DATA_HOME", ".local/share").join("listenandrepeak/models")
 }
+/// Các bản đã đọc, để nghe lại.
+pub fn history_dir() -> PathBuf {
+    base("XDG_DATA_HOME", ".local/share").join("listenandrepeak/history")
+}
 pub fn mic_history() -> PathBuf {
     base("XDG_STATE_HOME", ".local/state").join("listenandrepeak/mics.json")
 }
