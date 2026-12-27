@@ -67,6 +67,7 @@ Tập đo: `tech` 250 clip YouTube công nghệ (vi-asr-tech-test), `cs_med` 120
 
 | Giọng | Tiếng đầu tiên p50 / p95 | RTF | WER nghe lại (2B / Nano) | Thuật ngữ Anh đúng (2B / Nano) |
 |---|---|---|---|---|
+| Hữu Đức | 37 / 42 ms | 0,25 | 1,5% / 3,7% | 97,2% / 93,5% |
 | Quang Minh | 44 / 54 ms* | 0,29 | 1,2% / 3,5% | 97,2% / 92,5% |
 | Mai Chi (mặc định) | 42 / 46 ms | 0,29 | 2,0% / 5,5% | 97,2% / 90,7% |
 | Hà My | 44 / 54 ms* | 0,30 | 3,0% / 8,5% | 94,4% / 86,9% |
