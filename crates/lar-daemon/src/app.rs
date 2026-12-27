@@ -1,7 +1,7 @@
 //! Trạng thái chung và hai luồng việc: đọc, nhập giọng nói.
 use crate::{
     audio::{Audio, PLAY_RATE, Push, REC_RATE, Recording, Source},
-    clip::{Clip, Decoder, Encoder, FRAME, FRAME_MS},
+    clip::{Clip, Decoder, Encoder, FRAME_MS},
     history::{self, History},
     insert::{self, Inserter, Outcome},
     mics::{Mics, unix},
@@ -19,6 +19,7 @@ use lar_core::{
     paths,
 };
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{
         Arc, Condvar, Mutex, OnceLock, Weak,
@@ -60,6 +61,9 @@ struct Deck {
     seen: String,
     /// Lần bấm phím đọc gần nhất là dừng hoặc nghe tiếp, nên giữ phím có nghĩa là lùi lại.
     can_rewind: bool,
+    /// Các frame còn trong hàng chờ phát: (tổng số mẫu đã đưa vào, frame kế tiếp).
+    /// Đo bằng mẫu nên vẫn đúng khi tốc độ đọc đổi giữa chừng.
+    sent: VecDeque<(u64, usize)>,
 }
 enum Dictate {
     Start { mic: Source, rec: Recording, at: Instant },
@@ -165,7 +169,7 @@ impl App {
             PlayerInfo {
                 id: c.id,
                 title: history::title(&c.text),
-                pos_ms: self.audible(&d, s.config.speed) as u64 * FRAME_MS,
+                pos_ms: self.audible(&d) as u64 * FRAME_MS,
                 ready_ms: c.ready_ms(),
                 total_ms,
                 ends,
@@ -235,22 +239,24 @@ impl App {
     }
 
     // ---- đọc ----
-    /// Frame người dùng đang nghe: trừ đi phần còn nằm trong hàng chờ phát.
-    fn audible(&self, d: &Deck, speed: f32) -> usize {
+    /// Frame người dùng đang nghe, không phải frame vừa đưa vào hàng chờ phát.
+    fn audible(&self, d: &Deck) -> usize {
         if !d.playing {
             return d.frame;
         }
-        d.frame.saturating_sub((self.audio.ahead() as f32 * speed / FRAME as f32) as usize)
+        let gone = self.audio.gone();
+        d.sent.iter().rev().find(|(n, _)| *n <= gone).map_or(d.frame, |x| x.1)
     }
 
     /// Mọi thay đổi của trình phát đi qua đây: dừng tiếng cũ, sửa, rồi phát tiếp nếu cần.
     /// Thứ tự khóa luôn là `deck` rồi `status`.
     fn with_deck<T>(&self, f: impl FnOnce(&mut Deck, State) -> T) -> T {
         let mut d = self.deck.lock().unwrap();
-        let (state, speed) = self.edit(|s| (s.state, s.config.speed));
-        let at = self.audible(&d, speed);
+        let state = self.edit(|s| s.state);
+        let at = self.audible(&d);
         self.epoch.fetch_add(1, SeqCst);
         self.audio.flush();
+        d.sent.clear();
         d.frame = at;
         let r = f(&mut d, state);
         self.edit(|s| match s.state {
@@ -520,6 +526,14 @@ impl App {
                 self.edit(|s| if s.state == State::Speaking { s.state = State::Idle });
             } else {
                 d.frame = frame + 1;
+                if d.sent.is_empty() {
+                    d.sent.push_back((0, frame));
+                }
+                d.sent.push_back((self.audio.pushed(), frame + 1));
+                let gone = self.audio.gone();
+                while d.sent.get(1).is_some_and(|x| x.0 <= gone) {
+                    d.sent.pop_front();
+                }
             }
         }
     }

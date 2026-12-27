@@ -11,7 +11,7 @@ class Daemon:
         self.log_path = f"{BOX}/lar-{time.time_ns()}.log"
         self.p = subprocess.Popen([LAR, "daemon", "--no-hotkeys"], stderr=open(self.log_path, "w"), env={**os.environ, **(env or {})})
         if wait:
-            self.until(lambda s: s["tts_ready"] and s["stt_ready"], 30)
+            self.until(lambda s: s["tts_ready"] and s["stt_ready"], 60)  # lần đầu của mỗi bản build, GPU phải biên dịch shader
 
     def raw(self, line, timeout=10):
         s = socket.socket(socket.AF_UNIX)

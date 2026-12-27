@@ -76,8 +76,11 @@ pub fn write_atomic(p: &Path, data: &[u8]) -> io::Result<()> {
         std::fs::create_dir_all(d)?;
     }
     let tmp = p.with_extension("tmp");
-    std::fs::write(&tmp, data)?;
-    std::fs::rename(tmp, p)
+    let r = std::fs::write(&tmp, data).and_then(|()| std::fs::rename(&tmp, p));
+    if r.is_err() {
+        let _ = std::fs::remove_file(&tmp); // đĩa đầy thì đừng để lại phần ghi dở
+    }
+    r
 }
 
 #[cfg(test)]

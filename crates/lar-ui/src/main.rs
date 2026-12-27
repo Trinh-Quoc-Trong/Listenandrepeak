@@ -6,6 +6,7 @@ use lar_core::{
     ipc::{self, HistoryItem, PlayerInfo, Request, Response, State, Status},
     log,
 };
+use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
@@ -283,6 +284,14 @@ fn main() -> Result<(), slint::PlatformError> {
     let ui = AppWindow::new()?;
     // Trùng tên file .desktop để GNOME gắn đúng biểu tượng. Phải gọi sau khi tạo cửa sổ.
     slint::set_xdg_app_id(lar_core::APP_ID)?;
+    // Thanh tiêu đề do hệ thống vẽ cũng phải tối, dù Ubuntu đang dùng giao diện sáng.
+    let w = ui.as_weak();
+    let _ = slint::spawn_local(async move {
+        let Some(ui) = w.upgrade() else { return };
+        if let Ok(win) = ui.window().winit_window().await {
+            win.set_theme(Some(winit::window::Theme::Dark));
+        }
+    });
     if let Some(l) = left {
         ui.set_page(l.page);
         ui.set_draft(l.draft.into());

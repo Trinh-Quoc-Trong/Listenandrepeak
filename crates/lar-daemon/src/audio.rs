@@ -107,10 +107,17 @@ impl Audio {
         let _ = self.tx.send(Cmd::Play(true));
     }
 
+    /// Tổng số mẫu đã đưa vào từ lúc khởi động.
+    pub fn pushed(&self) -> u64 {
+        self.shared.pushed.load(SeqCst)
+    }
+    /// Tổng số mẫu đã phát hoặc đã bỏ.
+    pub fn gone(&self) -> u64 {
+        self.shared.popped.load(SeqCst).max(self.shared.drop_to.load(SeqCst))
+    }
     /// Số mẫu đã đưa vào mà chưa phát.
-    pub fn ahead(&self) -> usize {
-        let gone = self.shared.popped.load(SeqCst).max(self.shared.drop_to.load(SeqCst));
-        self.shared.pushed.load(SeqCst).saturating_sub(gone) as usize
+    fn ahead(&self) -> usize {
+        self.pushed().saturating_sub(self.gone()) as usize
     }
 
     /// Chờ đến khi hàng chờ còn dưới `below` mẫu.
@@ -245,7 +252,10 @@ fn run(
             .error(move |id, _seq, res, msg| {
                 if id == 0 {
                     log!("PipeWire báo lỗi {res}: {msg}");
-                    ml.quit();
+                    // Chỉ -EPIPE là mất kết nối. Rút mic cũng sinh ra lỗi (-ENOENT), không được dừng vì nó.
+                    if res == -32 {
+                        ml.quit();
+                    }
                 }
             })
             .register()

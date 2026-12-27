@@ -141,7 +141,7 @@ impl Clip {
 
     pub fn from_ogg(id: u64, text: String, voice: String, chunks_done: usize, mut marks: Vec<usize>, r: impl Read) -> Result<Clip> {
         let clip = Clip::new(id, text, voice).context("bản đọc không có text")?;
-        ensure!(chunks_done <= clip.chunks.len(), "số đoạn không khớp với text");
+        ensure!((1..=clip.chunks.len()).contains(&chunks_done), "số đoạn không khớp với text");
         let mut o = OggOpusReader::new_strict(r)?;
         ensure!(o.head().channel_count == 1, "file không phải mono");
         let mut packets = vec![];

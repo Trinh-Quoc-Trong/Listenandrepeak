@@ -1,6 +1,6 @@
 """Phép thử tấn công daemon `lar` (phản biện 03). Chỉ chạy trong tests/sandbox.sh:
 
-    LAR=$PWD/bin/lar tests/sandbox.sh python3 tests/attack_agy.py <lọc tên...>
+    tests/sandbox.sh python3 tests/attack.py <lọc tên...>
 
 Mỗi nhóm (race_, input_, ipc_, cfg_, hist_, hw_, perf_) phải chạy trong một lượt dưới 60 s,
 vì daemon cần khoảng 22 s để nạp model. Mọi ca dùng chung một daemon (hàm `D()`), trừ ca
@@ -23,8 +23,9 @@ import box
 from box import BOX, HIST, LAR, SOCK, Daemon, clip, record, run, say, select
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-WAV = f"{REPO}/bin/168.wav"
-WAV2 = f"{REPO}/bin/227.wav"
+# Hai file WAV có tiếng nói tiếng Việt, mỗi file vài giây.
+WAV = os.environ.get("WAV") or f"{REPO}/bench/data/tech/168.wav"
+WAV2 = os.environ.get("WAV2") or f"{REPO}/bench/data/tech/227.wav"
 DEFAULT = dict(voice="maichi", speed=1.0, stt_language="vi", stt_device="auto", pinned_mic="", cues=True,
                restore_clipboard=True, tts_threads=4, history=True)
 
