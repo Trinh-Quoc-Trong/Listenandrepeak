@@ -1,6 +1,6 @@
 # Kế hoạch: Listenandrepeak
 
-Phiên bản 0.2, ngày 2026-12-25. Trạng thái: bản 0.1.0 đã chạy trên Ubuntu, còn chờ thử với phím tắt và mic thật.
+Phiên bản 0.3, ngày 2026-12-27. Trạng thái: app 0.2.0 chạy trên Ubuntu, còn chờ thử với mic thật. Việc đang mở nằm trong [VIEC_CAN_LAM.md](VIEC_CAN_LAM.md).
 
 Nhãn dùng trong file:
 
@@ -15,8 +15,11 @@ App chạy nền trên máy, offline 100%, có hai tính năng:
 |---|---|---|
 | Bạn làm | Giữ phím tắt rồi nói, hoặc bấm để bật và tắt | Bôi đen text rồi bấm phím tắt |
 | App làm | Điền text một lần vào con trỏ khi nói xong | Đọc đoạn đó ngay |
-| Phím mặc định | Super+Alt+D | Super+Alt+R |
-| Kết thúc | Nhả phím hoặc bấm lại | Hết đoạn, hoặc bấm lại |
+| Phím mặc định | Ctrl+Alt+Shift+D | Ctrl+Alt+Shift+S |
+| Bấm lại | Dừng thu và điền text | Dừng; bấm nữa để nghe tiếp; bôi đen đoạn khác rồi bấm thì đọc đoạn mới |
+| Giữ | Nói đến khi nhả phím | Lùi 10 s, lặp lại khi còn giữ |
+
+App chỉ dùng hai phím này. Mọi thao tác khác nằm trong cửa sổ và menu ở khay hệ thống.
 
 ### Yêu cầu đã chốt
 
@@ -28,24 +31,27 @@ App chạy nền trên máy, offline 100%, có hai tính năng:
 6. App chạy nền và tự chạy khi đăng nhập.
 7. App nhận mọi loại mic phổ biến, kể cả Bluetooth, và tự chọn mic bằng cách chấm điểm.
 8. App có thể phát hành sau, nên chỉ dùng model và thư viện có license cho phép.
+9. Cửa sổ có thanh thời gian để tua và danh sách bản đã đọc để nghe lại mà không chạy lại model.
+10. Bản đã đọc chiếm tối đa 200 MB. Khi vượt mức này, app xóa bản cũ nhất.
+11. Giao diện nền đen vũ trụ, chữ trắng, góc vuông sắc, chủ yếu đen trắng.
 
 ### Tiêu chí thành công và kết quả
 
 | Chỉ số | Ngưỡng | Kết quả [Đo] |
 |---|---|---|
-| Từ lúc nhận lệnh đọc đến mẫu audio đầu tiên | p95 < 200 ms | 35–42 ms khi dùng liên tục (30 lần), 41–120 ms khi vừa dừng lần trước |
-| Từ lúc bấm dừng đến khi về trạng thái rảnh | p95 < 50 ms | 24–32 ms, gồm cả CLI |
-| Nhận dạng sau khi dừng nói, GPU đã rảnh 4 s | p95 < 700 ms | 441–498 ms cho câu 8 s, đã gồm 120 ms thu đuôi câu (3 lần) |
-| CPU khi rảnh | < 1% một nhân | 0,3% |
-| Từ lúc mở cửa sổ đến khi có dữ liệu | < 500 ms | 175 ms, RAM 25 MB |
+| Từ lúc nhận lệnh đọc đến mẫu audio đầu tiên | p95 < 200 ms | 48 ms trong app; riêng model p95 46 ms |
+| Từ lúc bấm dừng đến khi về trạng thái rảnh | p95 < 50 ms | 24–32 ms, gồm cả CLI (đo ở 0.1.0) |
+| Từ lúc dừng nói đến khi có text | p95 < 700 ms | p50 299 ms, p95 451 ms (18 câu thật qua mic ảo) |
+| CPU khi rảnh | < 1% một nhân | 0–0,5% |
+| Từ lúc mở cửa sổ đến khi có dữ liệu | < 500 ms | 53 ms, RAM 28 MB |
 | VRAM | ≤ 4 GB | 1,7 GB |
-| Chạy liên tục 8 giờ | Không crash, RAM không tăng | Chưa đo. Đọc 150 câu liền: RAM dừng ở 746 MB |
+| Chạy liên tục 8 giờ | Không crash, RAM không tăng | Chưa đo. Đọc 150 câu liền: RAM dừng ở 746 MB (đo ở 0.1.0) |
 
-Các số trên đo với loa ảo và mic ảo (`tests/e2e.sh`). Tai nghe Bluetooth cộng thêm độ trễ riêng.
+Các số trên đo với loa ảo và mic ảo (`tests/sandbox.sh`). Tai nghe Bluetooth cộng thêm độ trễ riêng.
 
 ### Không làm trong bản đầu
 
-Voice cloning, dịch, đồng bộ cloud, lịch sử hội thoại, bản cho điện thoại.
+Voice cloning, dịch, đồng bộ cloud, lưu nội dung đã nói, bản cho điện thoại.
 
 ## 2. Model
 
@@ -65,7 +71,7 @@ Vulkan chạy được trên NVIDIA, AMD và Intel, nên app không cần CUDA h
 
 | Phần | Lựa chọn | Ghi chú |
 |---|---|---|
-| Giao diện | Slint 1.19, vẽ bằng CPU | License royalty-free yêu cầu hiện nhãn Slint, trang Chung đã có |
+| Giao diện | Slint 1.19, vẽ bằng CPU | License royalty-free yêu cầu hiện nhãn Slint, tab Cài đặt đã có |
 | Phím tắt | `ashpd`, portal `GlobalShortcuts` | Ubuntu hỏi một lần. Dự phòng: gán phím GNOME cho `lar speak` và `lar dictate` |
 | Đọc text bôi đen | `arboard`, PRIMARY qua XWayland | Không dùng Ctrl+C, vì phím này dừng chương trình trong terminal |
 | Điền text | Ghi clipboard và PRIMARY, gửi Shift+Insert qua `/dev/uinput` | Không dùng portal `RemoteDesktop`, vì GNOME hiện biểu tượng điều khiển từ xa liên tục |
@@ -78,7 +84,7 @@ Vulkan chạy được trên NVIDIA, AMD và Intel, nên app không cần CUDA h
 
 ```text
  Phím tắt ─► lar daemon (chạy nền, giữ sẵn model)
-               ├─ đọc:  text bôi đen → tách đoạn → ZeroTTS → đổi tốc độ → PipeWire
+               ├─ đọc:  text bôi đen → tách đoạn → ZeroTTS → nén Opus → đổi tốc độ → PipeWire
                └─ nói:  PipeWire → lọc im lặng → Cohere → clipboard → Shift+Insert
                     ▲
                     │ Unix socket, mỗi dòng một JSON
@@ -89,7 +95,7 @@ Vulkan chạy được trên NVIDIA, AMD và Intel, nên app không cần CUDA h
 ```text
 crates/lar-core     cấu hình, tách đoạn, phím, chấm điểm mic, giao thức; không gọi hệ điều hành
 crates/lar-daemon   chương trình lar: daemon và CLI
-crates/lar-ui       cửa sổ cài đặt
+crates/lar-ui       cửa sổ: tab Đọc, Nói, Cài đặt
 packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 ```
 
@@ -102,8 +108,10 @@ packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 5. App bỏ qua đoạn im lặng, để model không tự bịa chữ.
 6. Mỗi lần nói tối đa 60 s.
 7. App không ghi nội dung nói hoặc đọc vào log. App giữ câu vừa nói trong RAM để bạn chép lại khi dán hụt.
-8. Nếu bạn nhả Super hoặc Alt trước, Ubuntu không báo nhả phím. App tự dừng thu khi phím ngừng lặp (khoảng 250 ms).
+8. Nếu bạn nhả Ctrl, Alt hoặc Shift trước, Ubuntu không báo nhả phím. App tự dừng thu khi phím ngừng lặp (khoảng 250 ms).
 9. Nếu mic bị rút khi đang thu, app nhận dạng phần đã nói và báo cho bạn.
+10. App lưu bản đã đọc vào `~/.local/share/listenandrepeak/history`, chỉ bạn mở được. Bạn có thể tắt việc lưu trong Cài đặt.
+11. Mở cửa sổ lần nữa thì cửa sổ mới thay cửa sổ cũ và giữ nguyên tab cùng text đang gõ.
 
 ### Chọn mic
 
@@ -115,31 +123,23 @@ packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 - Mic không có tín hiệu bị bỏ qua trong 10 phút.
 - App không bao giờ thu từ monitor của loa.
 
-## 5. Còn lại
+## 5. Kiểm thử
 
-### Cần bạn làm
+Mọi phép thử chạy trong môi trường tách hẳn khỏi phiên của bạn: PipeWire, D-Bus, X11, clipboard và lịch sử riêng.
 
-- [ ] Cho phép phím tắt trong hộp thoại của Ubuntu.
-- [ ] Cắm một mic, rồi thử nói. Soundbar Samsung đang kết nối không có mic.
-- [ ] Thử đọc và điền text trong Firefox, VS Code, terminal và LibreOffice.
-- [ ] Nghe 8 giọng và chọn một giọng.
-
-### Bản sau
-
-- [ ] Tìm cách biết phím Super hoặc Alt còn được giữ trước khi dán. Hiện app chỉ chờ 200 ms.
-- [ ] Chạy liên tục 8 giờ, đo RAM.
-- [ ] Đo WER trên giọng của bạn.
-- [ ] Thử tai nghe Bluetooth có mic.
-- [ ] Quantize lại ZeroTTS từ weights gốc.
-- [ ] Build trên bản Ubuntu cũ hơn. Gói hiện tại cần glibc 2.43.
-- [ ] Chọn license cho app trước khi công khai.
-- [ ] Linux khác (KDE, X11), rồi Windows, rồi macOS.
+| Lệnh | Kiểm tra |
+|---|---|
+| `cargo test --release` | Logic phím, tách đoạn, chấm điểm mic, lịch sử, giao thức |
+| `tests/sandbox.sh python3 tests/basic.py <wav>` | Đọc, tua, nghe lại, nhận dạng |
+| `tests/sandbox.sh python3 tests/ui.py` | 12 thao tác chuột và phím trên cửa sổ thật |
+| `tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py` | Hai phím tắt, bấm và giữ |
+| `tests/sandbox.sh python3 tests/attack.py <nhóm>` | Bấm dồn dập, dữ liệu hỏng, rút mic, tắt PipeWire, đầy ổ đĩa |
 
 ## 6. Rủi ro
 
 | Rủi ro | Cách xử lý |
 |---|---|
 | Quyền `/dev/uinput` cho phép mọi chương trình của bạn gửi phím | Người phát hành phải ghi rõ trong phần giới thiệu app |
-| App chậm chưa kịp dán khi clipboard cũ được trả lại | Tắt "Trả lại clipboard cũ" trong trang Chung |
+| App chậm chưa kịp dán khi clipboard cũ được trả lại | Tắt "Trả lại clipboard cũ" trong Cài đặt |
 | `ort` còn là release candidate | Khóa version trong `Cargo.lock` |
 | Bản NVIDIA driver mới xóa shader cache | Lần chạy đầu sau đó nạp model mất khoảng 18 s |

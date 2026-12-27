@@ -216,6 +216,15 @@ mod tests {
         assert_eq!(p.pressed(ms(2600)), Some(Start), "bấm lại ngay thì thu câu mới");
     }
     #[test]
+    fn noi_ngan_bam_lai_dung_luc_autorepeat_bat_dau_thi_van_dung() {
+        // Không có sự kiện nhả, và lần bấm thứ hai trùng lúc autorepeat phải bắt đầu.
+        let mut p = PushToTalk::default();
+        assert_eq!(p.pressed(ms(0)), Some(Start));
+        assert_eq!(p.pressed(ms(500)), None, "chưa phân biệt được với autorepeat");
+        assert_eq!(p.tick(ms(900)), None);
+        assert_eq!(p.tick(ms(1250)), Some(Stop), "không có lần lặp nào theo sau thì phải dừng");
+    }
+    #[test]
     fn het_gio_roi_bam_lai_thi_thu_moi() {
         let mut p = PushToTalk::default();
         p.pressed(ms(0));

@@ -2,38 +2,40 @@
 
 Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm chứng.
 
-## Đang làm (theo thứ tự)
-
-- [ ] **Phím tắt: chỉ 2 phím.** Đọc: bấm để đọc, dừng, nghe tiếp, chuyển đoạn; giữ để lùi 10 s. Nói: bấm để bật/tắt, giữ để nói. Bỏ 3 phím A, Z, X.
-- [ ] **Giao diện mới:** nền đen vũ trụ, chữ trắng, góc vuông sắc kiểu cyberpunk, chủ yếu đen trắng.
-  - [ ] Font đóng gói kèm app, đủ tiếng Việt, có font dự phòng cho ngôn ngữ khác.
-  - [ ] Thanh thời gian: tua, dừng, nghe tiếp, ±10 s, tốc độ.
-  - [ ] Danh sách bản đã đọc: bấm là nghe lại, xóa từng bản, xóa hết, hiện dung lượng trên 200 MB.
-  - [ ] Ô dán text để đọc ngay trong cửa sổ.
-  - [ ] Nút "Thiết lập phím tắt", nút "Mở log".
-  - [ ] Hiện lỗi mà daemon trả về, không chỉ ghi ra log.
-- [ ] **Thử tấn công và phản biện** bằng `agy`. Lần 1 dừng vì hết hạn mức Orchestrator, chưa có báo cáo.
-- [ ] **Benchmark bản cuối**, đặc biệt câu Việt lẫn Anh: nhận dạng (WER, tỉ lệ đúng thuật ngữ Anh) và đọc (phát âm thuật ngữ Anh). Ghi vào `docs/benchmark-model.md`.
-- [ ] **Push lên GitHub**, repo private.
-
-## Đã xong
-
-- [x] Phím đọc không còn bị nuốt khi nhả Ctrl/Alt/Shift trước (0.1.1).
-- [x] Log chi tiết ở `~/.local/state/listenandrepeak/lar.log`, không chứa nội dung text (0.1.1).
-- [x] Daemon: tua, nghe tiếp, lưu và nghe lại, giới hạn 200 MB, xóa bản cũ nhất (0.1.1).
-- [x] Đang đọc mà bôi đen đoạn khác rồi bấm phím đọc thì chuyển sang đoạn mới (0.1.1).
-- [x] Môi trường thử tách hẳn khỏi phiên người dùng: `tests/sandbox.sh`, `tests/gnome.sh`.
-
 ## Cần người dùng
 
-- [ ] Quyết định: có gỡ AgentMemory khỏi máy không (repo Tennosh0 đã bỏ).
 - [ ] Cắm mic để thử nhập giọng nói thật, cả tai nghe Bluetooth.
+- [ ] Thử đọc và điền text trong Firefox, VS Code, terminal, LibreOffice.
 - [ ] Nghe 8 giọng và chọn giọng.
+- [ ] Quyết định: có gỡ AgentMemory khỏi máy không (repo Tennosh0 đã bỏ).
+- [ ] Trước khi công khai repo: chọn license cho mã nguồn, và quyết định có giữ email trong lịch sử git không.
 
 ## Để sau
 
 - [ ] Chạy liên tục 8 giờ, xem RAM và lỗi.
-- [ ] Điền text khi còn giữ Ctrl/Alt/Shift: hiện mới giảm nhẹ, chép lại bằng `lar last`.
-- [ ] Thử điền text trong Firefox, VS Code, terminal, LibreOffice.
-- [ ] Bản cho Ubuntu cũ hơn 26.04, rồi các hệ điều hành khác.
-- [ ] Chọn giấy phép trước khi công khai mã nguồn; kiểm tra email trong lịch sử git.
+- [ ] Điền text khi còn giữ Ctrl/Alt/Shift: hiện app chờ 200 ms, vẫn có thể hụt. Khi hụt, bấm **Chép vào clipboard** ở tab Nói.
+- [ ] Nhận dạng từ Anh nói lướt trong câu Việt: hiện đúng 71,6% trên video công nghệ. Hướng thử: danh sách thuật ngữ riêng của bạn.
+- [ ] Đo WER trên giọng của bạn.
+- [ ] Tự quantize ZeroTTS từ weights gốc trước khi phát hành.
+- [ ] Bản cho Ubuntu cũ hơn 26.04 (gói hiện cần glibc 2.43), Linux khác (KDE, X11), rồi Windows, macOS.
+
+## Đã xong
+
+### 0.2.0
+
+- [x] Chỉ còn 2 phím tắt, bấm và giữ làm việc khác nhau. Bỏ 3 phím A, Z, X.
+- [x] Giao diện mới: nền đen vũ trụ, chữ trắng, góc vuông sắc, font đóng gói kèm app.
+- [x] Thanh thời gian: tua, dừng, nghe tiếp, ±10 s, tốc độ.
+- [x] Danh sách bản đã đọc: nghe lại, xóa từng bản, xóa hết, hiện dung lượng trên 200 MB.
+- [x] Ô dán text để đọc trong cửa sổ, nút Thiết lập phím tắt, nút Mở log, hiện lỗi của daemon.
+- [x] Icon riêng ở khay hệ thống, không còn trùng icon micro của hệ thống.
+- [x] `agy` tấn công và phản biện: 14 phát hiện, xem [phan-bien-03.md](docs/review/phan-bien-03.md).
+- [x] Benchmark bản cuối, gồm phần song ngữ: [benchmark-model.md](docs/benchmark-model.md).
+
+### 0.1.1
+
+- [x] Phím đọc không còn bị nuốt khi nhả Ctrl/Alt/Shift trước.
+- [x] Log chi tiết ở `~/.local/state/listenandrepeak/`, không chứa nội dung text.
+- [x] Daemon: tua, nghe tiếp, lưu và nghe lại, giới hạn 200 MB, xóa bản cũ nhất.
+- [x] Đang đọc mà bôi đen đoạn khác rồi bấm phím đọc thì chuyển sang đoạn mới.
+- [x] Môi trường thử tách hẳn khỏi phiên người dùng: `tests/sandbox.sh`, `tests/gnome.sh`.

@@ -43,6 +43,44 @@ Tập đo: `tech` 250 clip YouTube công nghệ (vi-asr-tech-test), `cs_med` 120
 | ZeroTTS fp32, CPU 6 luồng | 184 / 435 ms | 0,83 | 5,84 / 7,79 |
 | VieNeu v3 Nano, CPU 6 luồng | 582 / 835 ms | 0,15 | 6,06 / 7,14 |
 
+## Bản 0.2.0, trọng tâm là câu trộn Việt–Anh
+
+Đo ngày 2026-12-27 bằng chính code của app (`crates/lar-daemon/examples/bench.rs`), chấm bằng `bench/bao_cao.py`.
+
+### Nhận dạng giọng người thật, Cohere 2.0 2B trên GPU
+
+| Tập | Nội dung | Số clip | WER | Từ Anh đúng | Thời gian p50 / p95 |
+|---|---|---|---|---|---|
+| `tech` | Video công nghệ, nói nhanh, trộn Việt–Anh | 250 | 20,97% | 71,6% | 79 / 129 ms |
+| `cs_med` | Y khoa, trộn Việt–Anh | 120 | 11,80% | 62,0% | 157 / 247 ms |
+| `fleurs_vi` | Đọc văn bản tiếng Việt | 120 | 2,58% | 74,3% | 196 / 449 ms |
+| `en` | Đọc sách tiếng Anh | 100 | 1,97% | – | 117 / 204 ms |
+
+- Số liệu trùng với lần chọn model, nên app không làm giảm độ chính xác.
+- Ở tập `tech`, 30 trong 169 từ Anh bị tính sai chỉ vì viết liền hay viết rời. Bỏ lỗi này thì tỷ lệ đúng là 76,8%.
+- Một phần transcript gốc cũng sai. Ví dụ: transcript ghi "calorimeter digital phoehenix", app ghi "Kali Linux Digital Forensic".
+- Lỗi thật thường gặp: từ Anh ngắn, nói lướt hoặc phát âm theo kiểu Việt. Ví dụ: "MFA" thành "em máy bay", "access rights" thành "Acid Ride".
+
+### Đọc câu trộn Việt–Anh, ZeroTTS int8 trên CPU
+
+40 câu trong `bench/song_ngu.json`, có 107 thuật ngữ Anh. App đọc, rồi hai model STT nghe lại. Từ nào nghe lại đúng thì coi là phát âm rõ.
+
+| Giọng | Tiếng đầu tiên p50 / p95 | RTF | WER nghe lại (2B / Nano) | Thuật ngữ Anh đúng (2B / Nano) |
+|---|---|---|---|---|
+| Quang Minh | 44 / 54 ms* | 0,29 | 1,2% / 3,5% | 97,2% / 92,5% |
+| Mai Chi (mặc định) | 42 / 46 ms | 0,29 | 2,0% / 5,5% | 97,2% / 90,7% |
+| Hà My | 44 / 54 ms* | 0,30 | 3,0% / 8,5% | 94,4% / 86,9% |
+| Gia Huy | 36 / 40 ms | 0,24 | 2,2% / 5,2% | 96,3% / 90,7% |
+
+\* Hai giọng này đo cùng lúc, nên chậm hơn khi chạy một mình.
+
+- Từ khó với giọng đọc: "merge", "branch", "ONNX Runtime".
+- STT cũng có lỗi riêng, nên tỷ lệ này là ước lượng, không thay cho việc nghe bằng tai.
+
+### Cả đường đi trong app, qua mic ảo
+
+18 clip `tech` phát vào mic ảo theo thời gian thực: từ lúc dừng nói đến lúc có text là 299 ms (p50), 451 ms (p95). Con số này gồm 120 ms thu đuôi câu và thời gian chờ bạn nhả phím. 9 câu giống hệt kết quả đọc thẳng từ file. 9 câu còn lại lệch một vài từ, có câu tốt hơn và có câu kém hơn.
+
 ## Giới hạn của phép đo
 
 - Clip `tech` bị cắt ngắn và transcript có lỗi, nên WER của mọi model đều cao. Chỉ dùng tập này để so sánh giữa các model.
