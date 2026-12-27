@@ -79,6 +79,8 @@ export component AppWindow inherits Window {
     title: "Listenandrepeak";
     icon: @image-url("icon.svg");
     background: T.bg;
+    in-out property <bool> repaint;
+    Rectangle { background: root.repaint ? T.bg : T.bg.with-alpha(0.999); }
     preferred-width: 860px;
     preferred-height: 700px;
     min-width: 620px;

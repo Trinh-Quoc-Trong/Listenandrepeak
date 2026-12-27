@@ -284,6 +284,14 @@ fn main() -> Result<(), slint::PlatformError> {
             win.set_theme(Some(winit::window::Theme::Dark));
         }
     });
+    let w = ui.as_weak();
+    ui.window().on_winit_window_event(move |_, e| {
+        use winit::event::WindowEvent::{Resized, ScaleFactorChanged};
+        if let (ScaleFactorChanged { .. } | Resized(_), Some(ui)) = (e, w.upgrade()) {
+            ui.set_repaint(!ui.get_repaint());
+        }
+        slint::winit_030::EventResult::Propagate
+    });
     if let Some(l) = left {
         ui.set_page(l.page);
         ui.set_draft(l.draft.into());
