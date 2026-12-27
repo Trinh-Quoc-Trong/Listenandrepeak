@@ -284,6 +284,8 @@ fn main() -> Result<(), slint::PlatformError> {
             win.set_theme(Some(winit::window::Theme::Dark));
         }
     });
+    // Sang màn hình có tỉ lệ khác thì bộ đệm của cửa sổ bị cấp lại, nhưng `softbuffer` 0.4.8 không báo,
+    // nên Slint chỉ vẽ lại một phần và để lộ rác. Ép vẽ lại cả cửa sổ.
     let w = ui.as_weak();
     ui.window().on_winit_window_event(move |_, e| {
         use winit::event::WindowEvent::{Resized, ScaleFactorChanged};

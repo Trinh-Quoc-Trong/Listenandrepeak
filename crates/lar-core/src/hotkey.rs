@@ -1,8 +1,9 @@
 //! Biến sự kiện phím thô thành lệnh thu âm.
 //!
 //! Mutter có hai hành vi phải xử lý: giữ phím sinh nhiều `Pressed` (autorepeat), và nếu
-//! nhả Super/Alt trước phím chính thì không có `Released`. Khi đó autorepeat cũng ngừng, nên
-//! việc autorepeat ngừng được xem là đã nhả phím.
+//! nhả Super/Alt trước phím chính thì không có `Released`. Khi đó autorepeat cũng ngừng, nhưng
+//! autorepeat còn ngừng khi người dùng vẫn giữ phím và chạm một phím khác. Không phân biệt được
+//! hai trường hợp, nên app hỏi thêm micro: còn tiếng nói thì chưa dừng.
 use std::time::Duration;
 
 /// Hết khoảng này mà không có `Pressed` mới thì chắc chắn phím đã được nhả.
@@ -49,6 +50,8 @@ const TAP: Duration = Duration::from_millis(350);
 pub enum Action {
     Start,
     Stop,
+    /// Có thể đã nhả phím: dừng khi người dùng im lặng. `Stop` vẫn có thể đến sau.
+    StopWhenQuiet,
 }
 
 #[derive(Default)]
@@ -100,17 +103,16 @@ impl PushToTalk {
     fn watching(&self) -> bool {
         self.held && self.recording && self.interval.is_some()
     }
-    /// Phát hiện nhả phím khi portal không báo: autorepeat đã có rồi ngừng.
+    /// Autorepeat đã có rồi ngừng: có thể phím đã nhả mà portal không báo.
     pub fn tick(&mut self, now: Duration) -> Option<Action> {
         let (Some(i), Some(l)) = (self.interval.filter(|_| self.watching()), self.last_press) else { return None };
         if now.saturating_sub(l) < (i * 4).clamp(Duration::from_millis(250), REPEAT_GAP) {
             return None;
         }
         self.held = false;
-        self.recording = false;
-        Some(Action::Stop)
+        Some(Action::StopWhenQuiet)
     }
-    /// Gọi khi việc thu dừng vì lý do khác, ví dụ quá thời gian hoặc mất mic.
+    /// Gọi khi việc thu dừng vì lý do khác, ví dụ người dùng đã im lặng, quá thời gian hoặc mất mic.
     pub fn reset(&mut self) {
         self.recording = false;
     }
@@ -210,8 +212,9 @@ mod tests {
             p.pressed(ms(t));
             assert_eq!(p.tick(ms(t + 20)), None);
         }
-        assert_eq!(p.tick(ms(2300)), Some(Stop));
+        assert_eq!(p.tick(ms(2300)), Some(StopWhenQuiet));
         assert_eq!(p.tick(ms(2400)), None);
+        p.reset(); // người dùng đã im lặng
         assert_eq!(p.released(ms(2500)), None);
         assert_eq!(p.pressed(ms(2600)), Some(Start), "bấm lại ngay thì thu câu mới");
     }
@@ -222,7 +225,20 @@ mod tests {
         assert_eq!(p.pressed(ms(0)), Some(Start));
         assert_eq!(p.pressed(ms(500)), None, "chưa phân biệt được với autorepeat");
         assert_eq!(p.tick(ms(900)), None);
-        assert_eq!(p.tick(ms(1250)), Some(Stop), "không có lần lặp nào theo sau thì phải dừng");
+        assert_eq!(p.tick(ms(1250)), Some(StopWhenQuiet), "không có lần lặp nào theo sau thì phải dừng");
+    }
+    #[test]
+    fn cham_phim_khac_khi_dang_giu_thi_thu_tiep_den_khi_nha() {
+        for (at, how) in [(4000, "nhả phím"), (4001, "bấm lại")] {
+            let mut p = PushToTalk::default();
+            p.pressed(ms(0));
+            for t in (500..1500).step_by(30) {
+                p.pressed(ms(t));
+            }
+            assert_eq!(p.tick(ms(1800)), Some(StopWhenQuiet));
+            let r = if how == "nhả phím" { p.released(ms(at)) } else { p.pressed(ms(at)) };
+            assert_eq!(r, Some(Stop), "{how} thì dừng ngay");
+        }
     }
     #[test]
     fn het_gio_roi_bam_lai_thi_thu_moi() {

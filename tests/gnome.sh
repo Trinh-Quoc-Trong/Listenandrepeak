@@ -6,7 +6,7 @@ export XDG_CURRENT_DESKTOP=ubuntu:GNOME XDG_SESSION_TYPE=wayland GNOME_SHELL_SES
 XVFB=$DISPLAY; unset DISPLAY
 dbus-update-activation-environment XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_RUNTIME_DIR XDG_CONFIG_HOME XDG_DATA_HOME XDG_STATE_HOME
 gsettings set org.gnome.shell welcome-dialog-last-shown-version 999 2>/dev/null
-gnome-shell --headless --unsafe-mode --virtual-monitor 1280x800 --wayland-display lar-wl >"$BOX/shell.log" 2>&1 & G=$!
+gnome-shell --headless --unsafe-mode --virtual-monitor 1280x800 ${MONITOR2:+--virtual-monitor "$MONITOR2"} --wayland-display lar-wl >"$BOX/shell.log" 2>&1 & G=$!
 trap 'kill $G 2>/dev/null; wait $G 2>/dev/null' EXIT
 for _ in $(seq 100); do
   D=$(grep -oE "Using public X11 display :[0-9]+" "$BOX/shell.log" | grep -oE ":[0-9]+")

@@ -85,6 +85,23 @@ pub fn has_speech(pcm: &[f32]) -> bool {
     loud.iter().filter(|r| **r > th).count() >= 6
 }
 
+/// Người nói đã im bao lâu, tính từ cuối đoạn thu. Ngưỡng nằm giữa mức nền và mức nói của chính
+/// đoạn này, vì tiếng quạt hay điều hòa có thể lớn hơn một ngưỡng cố định.
+pub fn quiet_ms(pcm: &[f32]) -> usize {
+    let rms: Vec<f32> = pcm.chunks_exact(320).map(|f| (f.iter().map(|x| x * x).sum::<f32>() / 320.0).sqrt()).collect();
+    if rms.is_empty() {
+        return 0;
+    }
+    let mut v = rms.clone();
+    v.sort_by(f32::total_cmp);
+    let (floor, loud) = (v[v.len() / 10], v[v.len() * 9 / 10]);
+    if loud < (floor * 2.0).max(0.003) {
+        return rms.len() * 20; // chỉ có nền, chưa ai nói
+    }
+    let th = (floor * loud).sqrt().max(0.003);
+    rms.iter().rev().take_while(|r| **r <= th).count() * 20
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,5 +123,19 @@ mod tests {
             *v += (i as f32 * 0.08).sin() * 0.05;
         }
         assert!(has_speech(&x));
+    }
+    #[test]
+    fn dem_thoi_gian_im_lang_o_cuoi() {
+        for nen in [0.0005, 0.03] {
+            // 1 s nền, 1 s "tiếng nói", rồi 0,6 s nền.
+            let mut x = noise(41_600, nen);
+            for (i, v) in x[16_000..32_000].iter_mut().enumerate() {
+                *v += (i as f32 * 0.08).sin() * 0.15;
+            }
+            assert_eq!(quiet_ms(&x), 600, "nền {nen}");
+            assert_eq!(quiet_ms(&x[..30_000]), 0, "đang nói thì chưa im, nền {nen}");
+        }
+        assert_eq!(quiet_ms(&noise(32_000, 0.02)), 2000, "chỉ có nền");
+        assert_eq!(quiet_ms(&[]), 0);
     }
 }

@@ -2,7 +2,7 @@
 use lar_core::log;
 use crate::{app::App, history::LIMIT};
 use anyhow::{Result, bail};
-use lar_core::{ipc::{Request, Response}, paths};
+use lar_core::{ipc::{Request, Response, State}, paths};
 use std::{
     io::{BufRead, BufReader, Read, Write},
     os::unix::net::{UnixListener, UnixStream},
@@ -58,6 +58,15 @@ fn handle(app: &Arc<App>, mut s: UnixStream) -> Result<()> {
     Ok(())
 }
 
+/// Chỉ khi lệnh làm app bắt đầu đọc. Lệnh bị từ chối hay lệnh tạm dừng mà cũng ghi nhận thì lần bấm
+/// phím sau sẽ bỏ qua đoạn mới bôi đen.
+fn started(app: &Arc<App>, r: Result<()>) -> Result<()> {
+    if r.is_ok() && app.state() == State::Speaking {
+        app.note_selection();
+    }
+    r
+}
+
 fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
     if !matches!(r, Request::Status | Request::History) {
         // Chỉ tên lệnh: nội dung text không được vào log.
@@ -66,26 +75,14 @@ fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
     }
     let r = match r {
         Request::ToggleSpeak => app.toggle_speak(),
-        Request::Speak { text } => {
-            app.note_selection();
-            app.speak(&text, t0)
-        }
+        Request::Speak { text } => started(app, app.speak(&text, t0)),
         Request::StopSpeak => {
             app.stop_speak();
             Ok(())
         }
-        Request::Resume => {
-            app.note_selection();
-            app.resume()
-        }
-        Request::TogglePause => {
-            app.note_selection();
-            app.toggle_pause()
-        }
-        Request::Play { id } => {
-            app.note_selection();
-            app.play_history(id)
-        }
+        Request::Resume => started(app, app.resume()),
+        Request::TogglePause => started(app, app.toggle_pause()),
+        Request::Play { id } => started(app, app.play_history(id)),
         Request::Seek { ms } => {
             app.seek(|_| ms.min(i64::MAX as u64) as i64);
             Ok(())

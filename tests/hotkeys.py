@@ -122,6 +122,53 @@ time.sleep(0.3)
 for x in "azx":
     k.combo(*MOD, x)
 check("các phím A, Z, X không còn tác dụng", state() == "idle")
+
+# Giữ phím nói suốt một câu. Chạm phím khác giữa câu thì vẫn phải thu đủ và không được đọc.
+WAV = os.environ.get("WAV") or os.path.join(os.path.dirname(__file__), "../bench/data/tech/168.wav")
+d.until(lambda s: s["stt_ready"], 60)
+d.config(cues=False)
+D = (*MOD, "d")
+
+
+def talk(name, mid=None, release=None):
+    select("cũ", "clipboard")
+    n = len(d.log())
+    for x in D:
+        k.key(x, True)
+    d.until(lambda s: s["state"] == "recording", 2)
+    p = say(WAV, wait=False)
+    time.sleep(1)
+    if mid:
+        mid()
+    p.wait()
+    end = d.st["state"]
+    for x in release or reversed(D):
+        k.key(x, False)
+    t = time.time()
+    d.idle()
+    t, log = round((time.time() - t) * 1000), d.log()[n:]
+    ok = end in ("recording", "transcribing") and "Speaking" not in log and (not full or clip() == full)  # cuối file mẫu có đoạn im
+    check(f"giữ phím nói, {name}", ok, f"{t} ms sau khi nhả; {end}; «{clip()}»")
+    time.sleep(0.8)
+    return clip()
+
+
+def press(x, hold):
+    def f():
+        k.key(x, True)
+        time.sleep(hold)
+        k.key(x, False)
+    return f
+
+
+full = ""
+full = talk("không chạm gì")
+wl(LONG.format("bôi đen trong lúc nói"))
+talk("chạm phím X giữa câu", press("x", 0.08))
+talk("chạm phím đọc giữa câu", press("s", 0.08))
+talk("giữ phím đọc 1,3 s giữa câu", press("s", 1.3))
+for i in range(3):
+    talk(f"nhả Ctrl/Alt/Shift trước, lần {i}", release=D)
 d.stop()
 print("\n".join(l for l in d.log().splitlines() if "phím" in l)[-600:])
 sys.exit(bad > 0)

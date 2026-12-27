@@ -79,4 +79,31 @@ def exclusive():
     assert new != old, "đọc tiếp bản cũ, không đọc đoạn mới bôi đen"
 
 
-run([("đọc", read), ("tua, tạm dừng, nghe tiếp", seek), ("nghe lại từ lịch sử", replay), ("nhập giọng nói", dictate), ("đọc và nói loại trừ nhau", exclusive)])
+def refused():
+    """Nút trong cửa sổ: lệnh bị từ chối hoặc lệnh tạm dừng không được làm mất đoạn mới bôi đen."""
+    id0 = d.call("history")["items"][0]["id"]
+    for cmd, kw, talk in [("resume", {}, 1), ("toggle_pause", {}, 1), ("play", {"id": id0}, 1), ("speak", {"text": "Bản khác."}, 1), ("toggle_pause", {}, 0)]:
+        select(f"{TEXT * 2} {cmd} {talk}")
+        d.ok("toggle_speak")
+        old = d.until(lambda s: s["state"] == "speaking")["player"]["id"]
+        time.sleep(0.5)
+        if talk:
+            d.ok("toggle_dictate")
+        select(f"Đoạn mới số {time.time_ns()}.")
+        assert (d.call(cmd, **kw)["kind"] == "error") == bool(talk), cmd
+        time.sleep(0.2)
+        if talk:
+            d.ok("toggle_dictate")
+            d.idle()
+        d.ok("toggle_speak")
+        s = d.until(lambda s: s["state"] == "speaking")
+        d.ok("stop_speak")
+        assert s["player"]["id"] != old and "Đoạn mới" in s["player"]["title"], (cmd, talk, s["player"]["title"][:30])
+    # Đọc từ cửa sổ khi có sẵn đoạn bôi đen: bấm phím là dừng, không phải đọc đoạn đó.
+    d.ok("speak", text=TEXT * 2)
+    time.sleep(0.5)
+    d.ok("toggle_speak")
+    assert d.st["state"] == "idle"
+
+
+run([("đọc", read), ("tua, tạm dừng, nghe tiếp", seek), ("nghe lại từ lịch sử", replay), ("nhập giọng nói", dictate), ("đọc và nói loại trừ nhau", exclusive), ("nút trong cửa sổ và đoạn mới bôi đen", refused)])

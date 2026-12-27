@@ -35,6 +35,10 @@ const MAX_TAKES: usize = 3;
 const MAX_RECORD: Duration = Duration::from_secs(60);
 /// Người dùng hay nhả phím trước khi dứt lời.
 const TAIL: Duration = Duration::from_millis(120);
+/// Không chắc phím nói còn được giữ: dừng khi im lặng chừng này, hoặc khi hết `UNSURE_MAX` (nơi ồn
+/// thì không bao giờ im lặng).
+const QUIET_MS: usize = 500;
+const UNSURE_MAX: Duration = Duration::from_secs(5);
 /// Chờ người dùng nhả hết Super và Alt, nếu không app sẽ nhận nhầm tổ hợp phím.
 const MODIFIER_GUARD: Duration = Duration::from_millis(200);
 
@@ -68,6 +72,8 @@ struct Deck {
 enum Dictate {
     Start { mic: Source, rec: Recording, at: Instant },
     Stop(Instant),
+    /// Có thể đã nhả phím: dừng khi người dùng im lặng.
+    StopWhenQuiet,
     CopyLast,
     Reload,
 }
@@ -692,6 +698,10 @@ impl App {
                 let _ = self.dict_tx.send(Dictate::Stop(Instant::now()));
                 Ok(())
             }
+            Some(Action::StopWhenQuiet) => {
+                let _ = self.dict_tx.send(Dictate::StopWhenQuiet);
+                Ok(())
+            }
             None => Ok(()),
         };
         drop(p);
@@ -738,7 +748,7 @@ impl App {
         while let Ok(c) = rx.recv() {
             match c {
                 Dictate::Reload => self.load_stt(&mut engine),
-                Dictate::Stop(_) => {}
+                Dictate::Stop(_) | Dictate::StopWhenQuiet => {}
                 Dictate::CopyLast => self.copy(&mut ins, &last),
                 Dictate::Start { mic, rec, at } => {
                     let mut reload = false;
@@ -800,6 +810,7 @@ impl App {
         self.set_recording(false);
         let mut pcm: Vec<f32> = Vec::with_capacity(REC_RATE as usize * 10);
         let mut stop_at: Option<Instant> = None;
+        let mut unsure: Option<Instant> = None;
         let mut heard = false;
         let mut lost = false;
         let mut awake: Option<Instant> = None;
@@ -808,6 +819,7 @@ impl App {
             if stop_at.is_none() {
                 match rx.try_recv() {
                     Ok(Dictate::Stop(t)) => stop_at = Some(t),
+                    Ok(Dictate::StopWhenQuiet) => unsure = Some(Instant::now()),
                     Ok(Dictate::Reload) => *reload = true,
                     Ok(Dictate::CopyLast) => self.copy(ins, last),
                     _ => {}
@@ -822,6 +834,12 @@ impl App {
                 self.ptt.lock().unwrap().reset();
                 notify::show("Đã dừng thu âm", "Mỗi lần nói tối đa 60 giây.");
                 stop_at = Some(Instant::now());
+            }
+            if stop_at.is_none() && unsure.is_some_and(|t| t.elapsed() > UNSURE_MAX || stt::quiet_ms(&pcm) >= QUIET_MS) {
+                log!("phím nói ngừng lặp và đã im lặng: dừng thu");
+                self.ptt.lock().unwrap().reset();
+                stop_at = Some(Instant::now());
+                break; // phần đuôi câu đã nằm trong đoạn im lặng
             }
             match rec.rx.recv_timeout(Duration::from_millis(10)) {
                 // Lệnh dừng có thể được xử lý muộn; phần thu sau lúc dừng phải bị bỏ.

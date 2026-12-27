@@ -79,6 +79,7 @@ export component AppWindow inherits Window {
     title: "Listenandrepeak";
     icon: @image-url("icon.svg");
     background: T.bg;
+    // Đổi giá trị để vẽ lại cả cửa sổ; hai màu nhìn như nhau.
     in-out property <bool> repaint;
     Rectangle { background: root.repaint ? T.bg : T.bg.with-alpha(0.999); }
     preferred-width: 860px;
@@ -280,10 +281,10 @@ export component AppWindow inherits Window {
                     Heading { text: "Đọc và nhận dạng"; }
                     Row { label: "Lưu bản đã đọc để nghe lại"; note: "Tối đa 200 MB. Khi đầy, app xóa bản cũ nhất."; Toggle { label: "Lưu bản đã đọc"; checked <=> root.history-on; toggled => { root.changed(); } } }
                     Row { label: "Trả lại clipboard cũ sau khi điền text"; Toggle { label: "Trả lại clipboard"; checked <=> root.restore; toggled => { root.changed(); } } }
-                    Row { label: "Chạy nhận dạng trên"; Segments { label: "Chạy nhận dạng trên"; model: ["Tự chọn", "GPU", "CPU"]; current <=> root.device; selected => { root.changed(); } } }
+                    Row { label: "Chạy nhận dạng trên"; note: "Auto dùng GPU rời. Máy không có GPU rời thì dùng CPU."; Segments { label: "Chạy nhận dạng trên"; model: ["Auto", "GPU", "CPU"]; current <=> root.device; selected => { root.changed(); } } }
                     Gap { }
                     Heading { text: "Model"; }
-                    Row { label: "Đọc: ZeroTTS int8"; note: "Giấy phép MIT"; Text { text: root.tts-ready ? "Sẵn sàng" : "Chưa sẵn sàng"; color: T.fg; } }
+                    Row { label: "Đọc: ZeroTTS int8"; note: "Giấy phép MIT"; Text { text: root.tts-ready ? "Sẵn sàng, CPU" : "Chưa sẵn sàng"; color: T.fg; } }
                     Row { label: "Nhận dạng: Cohere Transcribe 2.0"; note: "Giấy phép Apache-2.0"; Text { text: root.stt-ready ? "Sẵn sàng, " + root.stt-backend : "Chưa sẵn sàng"; color: T.fg; } }
                     Note { text: "Mọi model chạy trên máy này. App chỉ dùng mạng khi bạn bấm Tải model."; }
                     Gap { }
