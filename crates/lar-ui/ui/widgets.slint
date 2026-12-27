@@ -1,0 +1,389 @@
+// Bộ nút, ô chọn và thanh thời gian riêng của app: vuông, đen trắng, dùng được bằng bàn phím.
+import { ScrollView } from "std-widgets.slint";
+import "fonts/ChakraPetch-Regular.ttf";
+import "fonts/ChakraPetch-SemiBold.ttf";
+
+export global T {
+    out property <string> font: "Chakra Petch";
+    out property <color> bg: #000000;
+    out property <color> panel: #0d0e11;
+    out property <color> hover: #1c1e23;
+    out property <color> line: #2c2f36;
+    /// Viền của thứ bấm được: tương phản với nền trên 3:1.
+    out property <color> edge: #737883;
+    out property <color> fg: #ffffff;
+    out property <color> dim: #abafb8;
+    /// Chữ của nút đang tắt.
+    out property <color> off: #7d828c;
+    /// Chỉ dùng khi đang thu âm hoặc có lỗi, luôn kèm chữ.
+    out property <color> alert: #ff5a5a;
+}
+
+component FocusRing inherits Rectangle {
+    in property <bool> on;
+    if on: Rectangle {
+        x: -4px; y: -4px;
+        width: root.width + 8px; height: root.height + 8px;
+        border-width: 2px;
+        border-color: T.fg;
+    }
+}
+
+export component Heading inherits Text { font-size: 17px; font-weight: 600; color: T.fg; }
+export component Note inherits Text { wrap: word-wrap; color: T.dim; font-size: 14px; }
+
+export component Btn inherits Rectangle {
+    in property <string> text;
+    in property <string> label: text;
+    in property <image> icon;
+    in property <bool> primary;
+    in property <bool> quiet;
+    in property <bool> enabled: true;
+    in property <length> pad: text == "" ? 12px : 16px;
+    out property <bool> hover: ta.has-hover;
+    callback clicked();
+    property <bool> solid: primary && enabled;
+    property <color> ink: solid ? T.bg : enabled ? T.fg : T.off;
+
+    height: 40px;
+    min-width: 40px;
+    horizontal-stretch: 0;
+    background: solid ? (ta.pressed ? #b9bcc4 : ta.has-hover ? #dfe1e6 : T.fg)
+        : ta.pressed ? T.line : ta.has-hover ? T.hover : transparent;
+    border-width: solid || quiet ? 0px : 1px;
+    border-color: !enabled ? T.line : ta.has-hover ? T.fg : T.edge;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+
+    HorizontalLayout {
+        padding-left: root.pad; padding-right: root.pad;
+        spacing: 8px;
+        alignment: center;
+        if root.icon.width > 0: VerticalLayout {
+            alignment: center;
+            Image { source: root.icon; width: 14px; height: 14px; colorize: root.ink; accessible-role: none; }
+        }
+        if root.text != "": Text { text: root.text; color: root.ink; font-weight: root.primary ? 600 : 400; vertical-alignment: center; accessible-role: none; }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    fs := FocusScope {
+        width: 0px; height: 0px;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    FocusRing { on: fs.has-focus; }
+}
+
+export component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 40px;
+    min-width: t.preferred-width + 32px;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-item-selected: selected;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    background: selected ? T.fg : ta.has-hover ? T.hover : transparent;
+    t := Text { text: root.text; color: root.selected ? T.bg : T.fg; font-weight: root.selected ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; width: 100%; height: 100%; accessible-role: none; }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+    fs := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    FocusRing { on: fs.has-focus; }
+}
+
+export component Toggle inherits Rectangle {
+    in-out property <bool> checked;
+    in property <string> label;
+    callback toggled();
+    function flip() { root.checked = !root.checked; root.toggled(); }
+    width: 48px; height: 26px;
+    border-width: 1px;
+    border-color: checked ? T.fg : T.edge;
+    background: checked ? T.fg : ta.has-hover ? T.hover : transparent;
+    accessible-role: switch;
+    accessible-label: label;
+    accessible-checked: checked;
+    accessible-action-default => { root.flip(); }
+    forward-focus: fs;
+    Rectangle {
+        width: 18px; height: 18px; y: 4px;
+        x: root.checked ? 26px : 4px;
+        background: root.checked ? T.bg : T.fg;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.flip(); } }
+    fs := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.flip(); return accept; }
+            reject
+        }
+    }
+    FocusRing { on: fs.has-focus; }
+}
+
+/// Vài lựa chọn nằm cạnh nhau, thấy hết mà không phải mở danh sách.
+export component Segments inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current;
+    in property <string> label;
+    callback selected();
+    function pick(i: int) {
+        if (i >= 0 && i < root.model.length && i != root.current) { root.current = i; root.selected(); }
+    }
+    height: 40px;
+    border-width: 1px;
+    border-color: T.edge;
+    accessible-role: groupbox;
+    accessible-label: label;
+    forward-focus: fs;
+    HorizontalLayout {
+        for t[i] in root.model: Rectangle {
+            property <bool> on: root.current == i;
+            min-width: tx.preferred-width + 28px;
+            background: on ? T.fg : ta.has-hover ? T.hover : transparent;
+            accessible-role: radio-button;
+            accessible-label: t;
+            accessible-checked: on;
+            accessible-action-default => { root.pick(i); }
+            tx := Text { text: t; width: 100%; height: 100%; color: parent.on ? T.bg : T.fg; font-weight: parent.on ? 600 : 400; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+            ta := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); } }
+        }
+    }
+    fs := FocusScope {
+        width: 0px; height: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.LeftArrow) { root.pick(root.current - 1); return accept; }
+            if (e.text == Key.RightArrow) { root.pick(root.current + 1); return accept; }
+            reject
+        }
+    }
+    FocusRing { on: fs.has-focus; }
+}
+
+export component Select inherits Rectangle {
+    in property <[string]> model;
+    in-out property <int> current: -1;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback selected();
+    function pick(i: int) {
+        if (i >= 0 && i < root.model.length && i != root.current) { root.current = i; root.selected(); }
+    }
+    height: 40px;
+    min-width: 150px;
+    border-width: 1px;
+    border-color: !enabled ? T.line : ta.has-hover ? T.fg : T.edge;
+    background: ta.has-hover ? T.hover : transparent;
+    accessible-role: combobox;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-value: root.model[root.current];
+    accessible-action-default => { popup.show(); }
+    forward-focus: fs;
+    HorizontalLayout {
+        padding-left: 14px; padding-right: 12px; spacing: 10px;
+        Text { text: root.current >= 0 ? root.model[root.current] : ""; color: T.fg; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: none; }
+        VerticalLayout { alignment: center; Image { source: @image-url("icons/down.svg"); width: 12px; height: 12px; colorize: root.enabled ? T.fg : T.off; accessible-role: none; } }
+    }
+    ta := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { popup.show(); } }
+    fs := FocusScope {
+        width: 0px; height: 0px;
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { popup.show(); return accept; }
+            if (e.text == Key.UpArrow) { root.pick(root.current - 1); return accept; }
+            if (e.text == Key.DownArrow) { root.pick(root.current + 1); return accept; }
+            reject
+        }
+    }
+    FocusRing { on: fs.has-focus; }
+    popup := PopupWindow {
+        x: 0px; y: root.height + 2px;
+        width: root.width;
+        Rectangle {
+            background: T.panel;
+            border-width: 1px;
+            border-color: T.fg;
+            VerticalLayout {
+                padding: 1px;
+                for t[i] in root.model: Rectangle {
+                    property <bool> on: root.current == i;
+                    height: 36px;
+                    background: on ? T.fg : ia.has-hover ? T.line : transparent;
+                    accessible-role: list-item;
+                    accessible-label: t;
+                    accessible-item-selected: on;
+                    Text { x: 13px; height: 100%; width: parent.width - 26px; text: t; color: parent.on ? T.bg : T.fg; vertical-alignment: center; overflow: elide; accessible-role: none; }
+                    ia := TouchArea { mouse-cursor: pointer; clicked => { root.pick(i); popup.close(); } }
+                }
+            }
+        }
+    }
+}
+
+/// Thanh cuộn thấy rõ trên nền đen, đặt cạnh phải của một ScrollView hay ListView.
+export component ScrollThumb inherits Rectangle {
+    in-out property <length> content-y;
+    in property <length> content-height;
+    in property <length> page;
+    property <length> hidden: max(0px, content-height - page);
+    property <length> size: max(28px, self.height * (page / max(1px, content-height)));
+    width: 12px;
+    if root.hidden > 1px: Rectangle {
+        thumb := Rectangle {
+            width: ta.has-hover || ta.pressed ? 8px : 4px;
+            x: parent.width - self.width;
+            height: root.size;
+            y: (root.height - root.size) * max(0, min(1, -root.content-y / root.hidden));
+            background: ta.pressed ? T.fg : ta.has-hover ? T.dim : T.edge;
+        }
+        ta := TouchArea {
+            property <length> from;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) {
+                    if (self.mouse-y < thumb.y || self.mouse-y > thumb.y + thumb.height) {
+                        root.content-y = -max(0px, min(root.hidden, (self.mouse-y - root.size / 2) / max(1px, root.height - root.size) * root.hidden));
+                    }
+                    self.from = root.content-y;
+                }
+            }
+            moved => {
+                if (self.pressed) {
+                    root.content-y = -max(0px, min(root.hidden, -self.from + (self.mouse-y - self.pressed-y) / max(1px, root.height - root.size) * root.hidden));
+                }
+            }
+        }
+    }
+}
+
+export component TextArea inherits Rectangle {
+    in-out property <string> text <=> ti.text;
+    in property <string> placeholder;
+    in property <string> label;
+    out property <bool> has-focus: ti.has-focus;
+    /// Ctrl+Enter
+    callback submitted();
+    background: T.panel;
+    border-width: ti.has-focus ? 2px : 1px;
+    border-color: ti.has-focus ? T.fg : T.edge;
+    forward-focus: ti;
+    min-height: 64px;
+    ContextMenuArea {
+        Menu {
+            MenuItem { title: "Cắt"; enabled: ti.has-selection; activated => { ti.cut(); } }
+            MenuItem { title: "Chép"; enabled: ti.has-selection; activated => { ti.copy(); } }
+            MenuItem { title: "Dán"; activated => { ti.paste(); } }
+            MenuItem { title: "Chọn hết"; activated => { ti.select-all(); } }
+        }
+        sv := ScrollView {
+            x: 12px; y: 10px;
+            width: parent.width - 16px; height: parent.height - 20px;
+            vertical-scrollbar-policy: always-off;
+            content-width: self.visible-width;
+            content-height: max(self.visible-height, ti.preferred-height);
+            ti := TextInput {
+                x: 0px;
+                width: sv.visible-width - 14px;
+                single-line: false;
+                wrap: word-wrap;
+                color: T.fg;
+                selection-background-color: T.fg;
+                selection-foreground-color: T.bg;
+                page-height: sv.visible-height;
+                accessible-label: root.label;
+                key-pressed(e) => {
+                    if (e.text == Key.Return && e.modifiers.control) { root.submitted(); return accept; }
+                    reject
+                }
+                cursor-position-changed(p) => {
+                    if (p.y + sv.content-y < 0px) { sv.content-y = min(0px, -p.y); }
+                    else if (p.y + 22px + sv.content-y > sv.visible-height) { sv.content-y = min(0px, sv.visible-height - p.y - 22px); }
+                }
+            }
+        }
+    }
+    ScrollThumb { x: parent.width - 14px; y: 4px; height: parent.height - 8px; page: sv.visible-height; content-height: sv.content-height; content-y <=> sv.content-y; }
+    if ti.text == "": Text {
+        x: 12px; y: 10px; width: parent.width - 24px;
+        text: root.placeholder; color: T.dim; wrap: word-wrap; accessible-role: none;
+    }
+}
+
+export struct Seg { a: float, b: float }
+
+/// Thanh thời gian chia theo đoạn. Trắng: đã nghe. Xám: có audio. Chỉ có viền: chưa tạo xong.
+export component Timeline inherits Rectangle {
+    in property <float> pos;
+    in property <float> ready;
+    in property <float> total;
+    in property <[Seg]> segs;
+    in property <bool> enabled;
+    in property <string> pos-text;
+    /// Kéo gần đầu một đoạn thì bám vào đầu đoạn đó.
+    pure callback snap(float, float) -> float;
+    pure callback clock(float) -> string;
+    callback seek(float);
+
+    property <float> span: max(1, total);
+    property <float> at: snap(max(0, min(ready, ta.mouse-x / ta.width * span)), 6px / ta.width * span);
+    property <float> shown: ta.pressed ? at : pos;
+    height: 40px;
+    min-width: 120px;
+    accessible-role: slider;
+    accessible-label: "Vị trí đang nghe";
+    accessible-value: pos-text;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: total / 1000;
+    accessible-enabled: enabled;
+    accessible-action-increment => { root.seek(min(root.ready, root.pos + 10000)); }
+    accessible-action-decrement => { root.seek(max(0, root.pos - 10000)); }
+
+    for s in root.segs: Rectangle {
+        property <float> len: max(1, s.b - s.a);
+        x: s.a / root.span * root.width;
+        width: max(1px, len / root.span * root.width - 3px);
+        height: ta.has-hover && root.enabled ? 16px : 12px;
+        y: (root.height - self.height) / 2;
+        border-width: 1px;
+        border-color: T.edge;
+        animate height, y { duration: 120ms; easing: ease-out; }
+        Rectangle { x: 0px; height: 100%; width: parent.width * max(0, min(1, (root.ready - s.a) / parent.len)); background: #6d727d; }
+        Rectangle { x: 0px; height: 100%; width: parent.width * max(0, min(1, (root.shown - s.a) / parent.len)); background: T.fg; }
+    }
+    if root.enabled: Rectangle {
+        width: 6px; height: 26px;
+        x: max(0px, min(parent.width - self.width, root.shown / root.span * parent.width - 3px));
+        y: (parent.height - self.height) / 2;
+        background: T.fg;
+        border-width: 1px;
+        border-color: T.bg;
+    }
+    ta := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.seek(root.at); }
+        }
+    }
+    if ta.has-hover && root.enabled: Rectangle {
+        width: tip.preferred-width + 12px; height: 22px;
+        x: max(0px, min(parent.width - self.width, root.at / root.span * parent.width - self.width / 2));
+        y: -16px;
+        background: T.fg;
+        tip := Text { text: root.clock(root.at); color: T.bg; font-size: 13px; font-weight: 600; width: 100%; height: 100%; horizontal-alignment: center; vertical-alignment: center; accessible-role: none; }
+    }
+}

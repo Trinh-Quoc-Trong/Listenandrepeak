@@ -17,13 +17,15 @@ struct Out {
 }
 static OUT: OnceLock<Mutex<Out>> = OnceLock::new();
 
-pub fn file() -> PathBuf {
-    crate::paths::mic_history().with_file_name("lar.log")
+/// `name` là "lar" cho phần chạy nền, "lar-ui" cho cửa sổ: mỗi tiến trình một file,
+/// vì hai tiến trình cùng xoay vòng một file thì mất dòng.
+pub fn file(name: &str) -> PathBuf {
+    crate::paths::mic_history().with_file_name(format!("{name}.log"))
 }
 
 /// Mở file log. Không mở được thì vẫn chạy, chỉ còn stderr.
-pub fn init() {
-    let path = file();
+pub fn init(name: &str) {
+    let path = file(name);
     if let Some(d) = path.parent() {
         let _ = fs::create_dir_all(d);
     }

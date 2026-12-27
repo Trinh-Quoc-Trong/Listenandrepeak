@@ -70,6 +70,8 @@ pub struct PlayerInfo {
     pub ready_ms: u64,
     /// Độ dài cả bản; là số ước lượng khi `complete` sai.
     pub total_ms: u64,
+    /// Chỗ kết thúc của từng đoạn (một hoặc vài câu); rỗng khi không biết.
+    pub ends: Vec<u64>,
     pub complete: bool,
 }
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -90,6 +92,8 @@ pub struct Status {
     pub tts_ready: bool,
     pub stt_ready: bool,
     pub stt_backend: String,
+    /// Còn thiếu file model, người dùng phải bấm tải.
+    pub missing: bool,
     pub hotkeys: Vec<(String, String)>,
     pub player: Option<PlayerInfo>,
     /// Đổi mỗi khi danh sách bản đã đọc đổi, để cửa sổ biết lúc cần lấy lại.

@@ -8,7 +8,7 @@ use ort::{
     session::{Session, SessionInputValue, builder::GraphOptimizationLevel},
     value::{DynValue, Tensor},
 };
-use std::{borrow::Cow, path::Path};
+use std::{borrow::Cow, path::Path, sync::OnceLock};
 use tokenizers::Tokenizer;
 
 pub const SAMPLE_RATE: u32 = 48_000;
@@ -64,10 +64,18 @@ fn t<T: ort::value::PrimitiveTensorElementType + std::fmt::Debug + Clone + 'stat
 impl Tts {
     pub fn load(dir: &Path, voice: &str, threads: usize) -> Result<Tts> {
         // Không gửi telemetry: app phải offline hoàn toàn.
-        let env = ort::init().with_telemetry(false).build()?;
+        // Cả tiến trình chỉ được có một `Environment`, nên phải giữ lại cho lần nạp sau.
+        static ENV: OnceLock<ort::environment::Environment> = OnceLock::new();
+        let env = match ENV.get() {
+            Some(e) => e,
+            None => {
+                let e = ort::init().with_telemetry(false).build()?;
+                ENV.get_or_init(|| e)
+            }
+        };
         let open = |f: &str| -> Result<Session> {
             let p = dir.join("onnx").join(f);
-            let b = Session::builder(&env)?;
+            let b = Session::builder(env)?;
             let b = b.with_optimization_level(GraphOptimizationLevel::Level3).map_err(|e| anyhow::anyhow!("{e}"))?;
             let b = b.with_intra_threads(threads).map_err(|e| anyhow::anyhow!("{e}"))?;
             // Không để luồng quay chờ: daemon phải dùng gần 0% CPU khi rảnh.

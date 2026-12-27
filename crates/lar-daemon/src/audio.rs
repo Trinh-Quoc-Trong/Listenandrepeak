@@ -134,6 +134,8 @@ impl Audio {
 
     /// Đưa mẫu vào hàng chờ.
     pub fn push(&self, mut pcm: &[f32], cancelled: &dyn Fn() -> bool) -> Push {
+        // Hàng chờ đầy mẫu đã bị bỏ mà không ai lấy ra: cũng là không có loa.
+        let mut stuck: Option<(u64, Instant)> = None;
         while !pcm.is_empty() {
             let r = self.wait_below(AHEAD, cancelled);
             if r != Push::Done {
@@ -156,7 +158,15 @@ impl Audio {
                 let _ = self.tx.send(Cmd::Play(true)); // stream có thể đã bị tắt vì rảnh
             }
             if n == 0 {
-                thread::sleep(Duration::from_millis(5)); // hàng chờ còn đầy mẫu bị bỏ
+                let popped = self.shared.popped.load(SeqCst);
+                match stuck {
+                    Some((p, t)) if p == popped && t.elapsed() > STALL => return Push::Stalled,
+                    Some((p, _)) if p == popped => {}
+                    _ => stuck = Some((popped, Instant::now())),
+                }
+                thread::sleep(Duration::from_millis(5));
+            } else {
+                stuck = None;
             }
             pcm = &pcm[n..];
         }

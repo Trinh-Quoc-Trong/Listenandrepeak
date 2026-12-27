@@ -23,3 +23,7 @@ pub fn mic_history() -> PathBuf {
 pub fn socket() -> PathBuf {
     base("XDG_RUNTIME_DIR", ".cache").join("listenandrepeak.sock")
 }
+/// Để cửa sổ mở sau thay cửa sổ mở trước.
+pub fn window_socket() -> PathBuf {
+    socket().with_file_name("listenandrepeak-ui.sock")
+}

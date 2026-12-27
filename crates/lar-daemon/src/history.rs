@@ -27,6 +27,9 @@ struct Meta {
     at: u64,
     ms: u64,
     chunks_done: usize,
+    /// Bản cũ chưa có trường này.
+    #[serde(default)]
+    marks: Vec<usize>,
     complete: bool,
 }
 
@@ -102,6 +105,7 @@ impl History {
             at: now_ms() / 1000,
             ms: c.ready_ms(),
             chunks_done: c.chunks_done(),
+            marks: c.marks(),
             complete: c.complete(),
         };
         // Text người dùng đọc là dữ liệu riêng: chỉ mình họ được mở thư mục này.
@@ -146,7 +150,7 @@ impl History {
         let m = self.items.iter().find(|m| m.id == id).cloned().context("bản đọc này đã bị xóa")?;
         let r = fs::File::open(self.path(id, "opus"))
             .map_err(anyhow::Error::from)
-            .and_then(|f| Clip::from_ogg(id, m.text, m.voice, m.chunks_done, std::io::BufReader::new(f)));
+            .and_then(|f| Clip::from_ogg(id, m.text, m.voice, m.chunks_done, m.marks, std::io::BufReader::new(f)));
         if r.is_err() {
             self.delete(id);
         }

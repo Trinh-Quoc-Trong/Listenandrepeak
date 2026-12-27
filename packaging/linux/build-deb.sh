@@ -11,6 +11,7 @@ install -Dm644 -t "$R/usr/lib/systemd/user" $P/app-$ID.service
 install -Dm644 -t "$R/usr/lib/udev/rules.d" $P/70-listenandrepeak.rules
 install -Dm644 -t "$R/usr/share/applications" $P/$ID.desktop
 install -Dm644 crates/lar-ui/ui/icon.svg "$R/usr/share/icons/hicolor/scalable/apps/$ID.svg"
+install -Dm644 -t "$R/usr/share/icons/hicolor/symbolic/apps" $P/icons/*.svg
 install -Dm755 -t "$R/DEBIAN" $P/postinst $P/prerm
 # dpkg-shlibdeps cần một thư mục có debian/control
 mkdir -p "$R.w/debian"; trap 'rm -rf "$R" "$R.w"' EXIT; touch "$R.w/debian/control"

@@ -28,13 +28,15 @@ impl ksni::Tray for Tray {
         "Listenandrepeak".into()
     }
     fn icon_name(&self) -> String {
-        match self.state {
-            State::Idle => "audio-input-microphone-symbolic",
-            State::Speaking => "audio-volume-high-symbolic",
-            State::Recording => "media-record-symbolic",
-            State::Transcribing => "content-loading-symbolic",
-        }
-        .into()
+        // Biểu tượng riêng của app (packaging/linux/icons). Không dùng hình micro của hệ thống,
+        // vì GNOME đã hiện hình đó khi có app thu âm.
+        let s = match self.state {
+            State::Idle => "idle",
+            State::Speaking => "speaking",
+            State::Recording => "recording",
+            State::Transcribing => "busy",
+        };
+        format!("{}-{s}-symbolic", lar_core::APP_ID)
     }
     fn activate(&mut self, _: i32, _: i32) {
         open_window();

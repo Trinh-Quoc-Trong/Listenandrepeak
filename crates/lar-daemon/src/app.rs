@@ -21,14 +21,16 @@ use lar_core::{
 use std::{
     path::PathBuf,
     sync::{
-        Arc, Condvar, Mutex, OnceLock,
-        atomic::{AtomicU64, Ordering::SeqCst},
+        Arc, Condvar, Mutex, OnceLock, Weak,
+        atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst},
         mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
     time::{Duration, Instant},
 };
 
+/// Số câu được mở mic trước khi câu cũ nhận dạng xong.
+const MAX_TAKES: usize = 3;
 const MAX_RECORD: Duration = Duration::from_secs(60);
 /// Người dùng hay nhả phím trước khi dứt lời.
 const TAIL: Duration = Duration::from_millis(120);
@@ -78,6 +80,13 @@ pub struct App {
     /// Tăng mỗi lần dừng, tua hoặc đổi bản; luồng phát thấy khác số thì bỏ phần đang làm.
     epoch: AtomicU64,
     history: Mutex<History>,
+    /// Mọi bản còn đang được phát hoặc đang tạo dở, để không mở hai lần cùng một bản
+    /// và để lệnh xóa tới được cả bản đang tạo.
+    live: Mutex<Vec<Weak<Clip>>>,
+    /// Đang xử lý phím đọc.
+    key_busy: Mutex<()>,
+    /// Số lần thu âm đã mở mic mà chưa xong. Chỉ đổi trong lúc giữ khóa `status`.
+    takes: AtomicUsize,
     speak_tx: Sender<Speak>,
     dict_tx: Sender<Dictate>,
     models: PathBuf,
@@ -106,6 +115,9 @@ impl App {
             deck_changed: Condvar::new(),
             epoch: 0.into(),
             history: Mutex::new(History::load(paths::history_dir(), history::LIMIT)),
+            live: Mutex::default(),
+            key_busy: Mutex::default(),
+            takes: 0.into(),
             speak_tx,
             dict_tx,
             models: paths::models_dir(),
@@ -120,7 +132,7 @@ impl App {
             c.mics.lock().unwrap().settled();
         });
         if !models::tts_present(&app.models) || !models::stt_present(&app.models) {
-            notify::show("Listenandrepeak chưa có model", "Mở Listenandrepeak, vào trang Model và bấm Tải model.");
+            notify::show("Listenandrepeak chưa có model", "Mở Listenandrepeak rồi bấm Tải model.");
         }
         Ok(app)
     }
@@ -145,15 +157,20 @@ impl App {
     }
     pub fn status(&self) -> Status {
         let mut s = self.status.lock().unwrap().clone();
+        s.missing = !models::tts_present(&self.models) || !models::stt_present(&self.models);
         s.mics = self.mics.lock().unwrap().list(&s.config.pinned_mic, unix());
         let d = self.deck.lock().unwrap();
-        s.player = d.clip.as_ref().map(|c| PlayerInfo {
-            id: c.id,
-            title: history::title(&c.text),
-            pos_ms: self.audible(&d, s.config.speed) as u64 * FRAME_MS,
-            ready_ms: c.ready_ms(),
-            total_ms: c.total_ms(),
-            complete: c.ended(),
+        s.player = d.clip.as_ref().map(|c| {
+            let (total_ms, ends) = c.timeline();
+            PlayerInfo {
+                id: c.id,
+                title: history::title(&c.text),
+                pos_ms: self.audible(&d, s.config.speed) as u64 * FRAME_MS,
+                ready_ms: c.ready_ms(),
+                total_ms,
+                ends,
+                complete: c.ended(),
+            }
         });
         s
     }
@@ -248,6 +265,11 @@ impl App {
     /// Phím đọc. Có đoạn mới bôi đen thì đọc đoạn đó. Không có thì dừng, hoặc nghe tiếp.
     pub fn toggle_speak(self: &Arc<Self>) -> Result<()> {
         let t0 = Instant::now();
+        // Hai lệnh tới cùng lúc là một lần bấm; làm cả hai thì vừa dừng đã đọc lại.
+        let Ok(_busy) = self.key_busy.try_lock() else {
+            log!("phím đọc: bỏ qua, lần bấm trước chưa xong");
+            return Ok(());
+        };
         let was = self.state() == State::Speaking;
         if was {
             self.stop_speak(); // im lặng ngay, rồi mới xem người dùng có bôi đen đoạn khác không
@@ -297,9 +319,7 @@ impl App {
 
     pub fn speak(&self, text: &str, t0: Instant) -> Result<()> {
         let (text, c) = (text.trim(), self.config());
-        let same = |k: &Arc<Clip>| k.text == text && k.voice == c.voice;
-        let open = self.deck.lock().unwrap().clip.clone().filter(same);
-        let clip = match open {
+        let clip = match self.find_live(|k| k.text == text && k.voice == c.voice) {
             Some(k) => k,
             None => {
                 let mut h = self.history.lock().unwrap();
@@ -319,9 +339,11 @@ impl App {
         self.history.lock().unwrap().touch(clip.id);
         self.play(clip, Some(t0))
     }
+    fn find_live(&self, f: impl Fn(&Clip) -> bool) -> Option<Arc<Clip>> {
+        self.live.lock().unwrap().iter().filter_map(Weak::upgrade).find(|c| !c.forgotten() && f(c))
+    }
     pub fn play_history(&self, id: u64) -> Result<()> {
-        let open = self.deck.lock().unwrap().clip.clone().filter(|c| c.id == id);
-        let clip = match open {
+        let clip = match self.find_live(|c| c.id == id) {
             Some(c) => c,
             None => {
                 let r = self.history.lock().unwrap().open(id);
@@ -336,6 +358,11 @@ impl App {
             anyhow::ensure!(self.edit(|s| s.tts_ready) || clip.frames() > 0, "model đọc chưa sẵn sàng, hãy thử lại sau vài giây");
         }
         let job = clip.clone();
+        {
+            let mut live = self.live.lock().unwrap();
+            live.retain(|w| w.strong_count() > 0 && !std::ptr::eq(w.as_ptr(), Arc::as_ptr(&clip)));
+            live.push(Arc::downgrade(&clip));
+        }
         self.with_deck(|d, state| {
             anyhow::ensure!(matches!(state, State::Idle | State::Speaking), "đang thu âm, không đọc được");
             (d.clip, d.frame, d.playing, d.t0) = (Some(clip), 0, true, t0);
@@ -390,9 +417,13 @@ impl App {
     }
     /// `None` là xóa hết.
     pub fn delete_history(&self, id: Option<u64>) {
+        // Đánh dấu trước khi khóa `history`: `keep` xem dấu này trong lúc giữ khóa đó,
+        // nên bản đang tạo dở không thể tự lưu lại sau khi bị xóa.
+        for c in self.live.lock().unwrap().iter().filter_map(Weak::upgrade).filter(|c| id.is_none_or(|i| i == c.id)) {
+            c.forget();
+        }
         self.with_deck(|d, _| {
-            if let Some(c) = d.clip.take_if(|c| id.is_none_or(|i| i == c.id)) {
-                c.forget();
+            if d.clip.take_if(|c| id.is_none_or(|i| i == c.id)).is_some() {
                 (d.playing, d.frame) = (false, 0);
             }
         });
@@ -405,10 +436,16 @@ impl App {
         self.edit(|s| s.history_rev += 1);
     }
     fn keep(&self, c: &Clip) {
-        if !self.config().history || c.forgotten() {
+        if !self.config().history {
             return;
         }
-        if let Err(e) = self.history.lock().unwrap().save(c) {
+        let mut h = self.history.lock().unwrap();
+        if c.forgotten() {
+            return;
+        }
+        let r = h.save(c);
+        drop(h);
+        if let Err(e) = r {
             log!("{e:#}");
             self.edit(|s| s.last_error = format!("{e:#}"));
         }
@@ -609,43 +646,43 @@ impl App {
         self.ptt.lock().unwrap().set_delay(d);
     }
     pub fn dictate_pressed(&self) {
-        let a = self.ptt.lock().unwrap().pressed(self.born.elapsed());
-        self.dictate(a);
+        self.dictate(|p, t| p.pressed(t));
     }
     pub fn dictate_released(&self) {
-        let a = self.ptt.lock().unwrap().released(self.born.elapsed());
-        self.dictate(a);
+        self.dictate(|p, t| p.released(t));
     }
     pub fn toggle_dictate(&self) {
-        let a = {
-            let mut p = self.ptt.lock().unwrap();
-            let t = self.born.elapsed();
+        self.dictate(|p, t| {
             let a = p.pressed(t);
             p.released(t);
             a
-        };
-        self.dictate(a);
+        });
     }
     /// Trả `true` nếu còn phải theo dõi việc giữ phím.
     pub fn dictate_tick(&self) -> bool {
-        let (a, held) = {
-            let mut p = self.ptt.lock().unwrap();
-            (p.tick(self.born.elapsed()), p.held())
-        };
-        self.dictate(a);
-        held
+        self.dictate(|p, t| p.tick(t));
+        self.ptt.lock().unwrap().held()
     }
 
-    fn dictate(&self, a: Option<Action>) {
-        match a {
-            Some(Action::Start) => {
-                if let Err(e) = self.start_recording() {
-                    self.ptt.lock().unwrap().reset();
-                    self.fail("Không nhập được giọng nói", &e);
-                }
+    /// Giữ khóa `ptt` đến khi gửi lệnh xong, để `Start` và `Stop` luôn tới đúng thứ tự.
+    fn dictate(&self, f: impl FnOnce(&mut PushToTalk, Duration) -> Option<Action>) {
+        let mut p = self.ptt.lock().unwrap();
+        let r = match f(&mut p, self.born.elapsed()) {
+            Some(Action::Start) if self.takes.load(SeqCst) >= MAX_TAKES => {
+                log!("bỏ qua lệnh nói: còn {MAX_TAKES} câu chưa nhận dạng xong");
+                p.reset();
+                return;
             }
-            Some(Action::Stop) => drop(self.dict_tx.send(Dictate::Stop(Instant::now()))),
-            None => {}
+            Some(Action::Start) => self.start_recording().inspect_err(|_| p.reset()),
+            Some(Action::Stop) => {
+                let _ = self.dict_tx.send(Dictate::Stop(Instant::now()));
+                Ok(())
+            }
+            None => Ok(()),
+        };
+        drop(p);
+        if let Err(e) = r {
+            self.fail("Không nhập được giọng nói", &e);
         }
     }
 
@@ -657,7 +694,7 @@ impl App {
         }
         let mic = self.mics.lock().unwrap().choose(&pinned, unix()).context("không có mic nào đang kết nối")?;
         log!("thu âm: mic {} ({:?})", mic.id, mic.kind);
-        self.set_recording();
+        self.set_recording(true);
         let rec = self.audio.record(&mic.id);
         let _ = self.dict_tx.send(Dictate::Start { mic, rec, at: Instant::now() });
         Ok(())
@@ -665,10 +702,13 @@ impl App {
 
     /// Loa im thì mic mới sạch. Đổi trạng thái trong lúc giữ khóa trình phát, nên không bản nào
     /// kịp phát chen vào.
-    fn set_recording(&self) {
+    fn set_recording(&self, new: bool) {
         self.with_deck(|d, _| {
             d.playing = false;
-            self.edit(|s| s.state = State::Recording);
+            self.edit(|s| {
+                self.takes.fetch_add(new as usize, SeqCst);
+                s.state = State::Recording
+            });
         });
     }
 
@@ -685,18 +725,13 @@ impl App {
             match c {
                 Dictate::Reload => self.load_stt(&mut engine),
                 Dictate::Stop(_) => {}
-                Dictate::CopyLast => {
-                    if let (false, Some(i)) = (last.is_empty(), &mut ins)
-                        && let Err(e) = i.copy(&last)
-                    {
-                        self.fail("Không chép được", &e);
-                    }
-                }
+                Dictate::CopyLast => self.copy(&mut ins, &last),
                 Dictate::Start { mic, rec, at } => {
                     let mut reload = false;
                     let r = self.dictate_one(&rx, &mic, &rec, at, &mut engine, &mut ins, &mut last, &mut reload);
                     self.audio.stop_record(&rec);
-                    self.edit(|s| s.state = State::Idle);
+                    // Người dùng có thể đã bắt đầu câu sau trong lúc câu này còn nhận dạng.
+                    self.edit(|s| s.state = if self.takes.fetch_sub(1, SeqCst) > 1 { State::Recording } else { State::Idle });
                     if let Err(e) = r {
                         self.fail("Không nhập được giọng nói", &e);
                     }
@@ -705,6 +740,13 @@ impl App {
                     }
                 }
             }
+        }
+    }
+    fn copy(&self, ins: &mut Option<Inserter>, last: &str) {
+        if let (false, Some(i)) = (last.is_empty(), ins)
+            && let Err(e) = i.copy(last)
+        {
+            self.fail("Không chép được", &e);
         }
     }
     fn load_stt(&self, engine: &mut Option<Stt>) {
@@ -741,25 +783,26 @@ impl App {
     ) -> Result<()> {
         let cfg = self.config();
         let stt = engine.as_mut().context("model nhận dạng chưa sẵn sàng")?;
-        self.set_recording();
+        self.set_recording(false);
         let mut pcm: Vec<f32> = Vec::with_capacity(REC_RATE as usize * 10);
         let mut stop_at: Option<Instant> = None;
         let mut heard = false;
         let mut lost = false;
         let mut awake: Option<Instant> = None;
         loop {
-            // Audio vẫn vào hàng chờ trong lúc này, nên không mất mẫu nào.
-            if stop_at.is_none() && awake.is_none_or(|t| t.elapsed() > Duration::from_millis(700)) {
-                stt.keep_awake();
-                awake = Some(Instant::now());
-            }
             // Sau `Stop` thì không đọc lệnh nữa: lệnh kế tiếp thuộc về câu sau.
             if stop_at.is_none() {
                 match rx.try_recv() {
                     Ok(Dictate::Stop(t)) => stop_at = Some(t),
                     Ok(Dictate::Reload) => *reload = true,
+                    Ok(Dictate::CopyLast) => self.copy(ins, last),
                     _ => {}
                 }
+            }
+            // Audio vẫn vào hàng chờ trong lúc này, nên không mất mẫu nào.
+            if stop_at.is_none() && awake.is_none_or(|t| t.elapsed() > Duration::from_millis(700)) {
+                stt.keep_awake();
+                awake = Some(Instant::now());
             }
             if stop_at.is_none() && started.elapsed() > MAX_RECORD {
                 self.ptt.lock().unwrap().reset();
@@ -810,7 +853,7 @@ impl App {
             return Ok(());
         }
         self.mics.lock().unwrap().used(&mic.id, unix());
-        self.edit(|s| s.state = State::Transcribing);
+        self.edit(|s| if self.takes.load(SeqCst) == 1 { s.state = State::Transcribing });
         let text = stt.run(&pcm, &cfg.stt_language)?;
         log!("nhận dạng: {} ký tự, {} ms sau khi dừng", text.chars().count(), stopped.elapsed().as_millis());
         if text.is_empty() {
@@ -842,7 +885,9 @@ impl App {
             })
             .collect();
         self.audio.begin();
-        self.audio.push(&x, &|| false);
+        // Không có loa thì bỏ tiếng báo, không bắt việc thu âm phải chờ.
+        let t = Instant::now();
+        self.audio.push(&x, &|| t.elapsed() > Duration::from_millis(100));
     }
 }
 

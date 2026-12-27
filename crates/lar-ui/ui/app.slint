@@ -1,169 +1,346 @@
-import { AboutSlint, Button, ComboBox, LineEdit, Palette, ProgressIndicator, ScrollView, Slider, Switch } from "std-widgets.slint";
+import { AboutSlint, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { Btn, Heading, Note, Seg, ScrollThumb, Segments, Select, T, Tab, TextArea, Timeline, Toggle } from "widgets.slint";
 
+export { Seg }
 export struct MicRow { id: string, name: string, score: int, active: bool, pinned: bool }
 export struct KeyRow { name: string, trigger: string }
-
-component NavItem inherits Rectangle {
-    in property <string> text;
-    in property <bool> selected;
-    callback clicked;
-    height: 38px;
-    border-radius: 8px;
-    background: selected ? Palette.accent-background : ta.has-hover ? Palette.alternate-background : transparent;
-    accessible-role: tab;
-    accessible-label: text;
-    accessible-item-selected: selected;
-    accessible-action-default => { root.clicked(); }
-    Text { x: 14px; text: root.text; vertical-alignment: center; height: 100%; color: root.selected ? Palette.accent-foreground : Palette.foreground; }
-    ta := TouchArea { clicked => { root.clicked(); } }
-}
-
-component Heading inherits Text { font-size: 20px; font-weight: 600; }
-component Note inherits Text { wrap: word-wrap; color: Palette.foreground.with-alpha(0.65); }
+export struct ClipRow { id: string, title: string, voice: string, length: string, at: string }
+export struct Player { id: string, title: string, pos: float, ready: float, total: float, pos-text: string, total-text: string, complete: bool, playing: bool }
 
 component Row inherits HorizontalLayout {
     in property <string> label;
     in property <string> note;
-    spacing: 16px;
-    min-height: 40px;
+    spacing: 20px;
+    min-height: 44px;
     VerticalLayout {
         horizontal-stretch: 1;
         alignment: center;
-        Text { text: root.label; }
-        if root.note != "": Note { text: root.note; font-size: 11px; }
+        Text { text: root.label; wrap: word-wrap; color: T.fg; }
+        if root.note != "": Note { text: root.note; }
     }
     VerticalLayout { alignment: center; @children }
 }
 
-component Page inherits ScrollView {
-    VerticalLayout { padding: 24px; spacing: 14px; alignment: start; @children }
+component Page inherits Rectangle {
+    sv := ScrollView {
+        vertical-scrollbar-policy: always-off;
+        VerticalLayout { padding: 20px; spacing: 10px; alignment: start; @children }
+    }
+    ScrollThumb { x: parent.width - 16px; y: 6px; height: parent.height - 12px; page: sv.visible-height; content-height: sv.content-height; content-y <=> sv.content-y; }
+}
+component Gap inherits Rectangle { height: 14px; }
+
+component Banner inherits Rectangle {
+    in property <string> text;
+    in property <string> action;
+    in property <bool> alert;
+    callback clicked();
+    height: 52px;
+    background: T.panel;
+    Rectangle { y: parent.height - 1px; height: 1px; background: root.alert ? T.alert : T.edge; }
+    HorizontalLayout {
+        padding-left: 20px; padding-right: 20px; spacing: 16px;
+        Text { text: root.text; color: root.alert ? T.alert : T.fg; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        if root.action != "": VerticalLayout { alignment: center; Btn { height: 36px; primary: true; text: root.action; clicked => { root.clicked(); } } }
+    }
 }
 
+component RowBtn inherits Btn {
+    quiet: true;
+    height: 48px;
+    width: 40px;
+}
+
+component HistoryRow inherits Rectangle {
+    in property <ClipRow> item;
+    in property <bool> current;
+    in property <bool> playing;
+    in property <bool> wide;
+    callback play();
+    callback remove();
+    height: 48px;
+    background: ta.has-hover || play-btn.hover || del.hover ? T.hover : current ? T.panel : transparent;
+    accessible-role: list-item;
+    accessible-label: item.title;
+    accessible-action-default => { root.play(); }
+    ta := TouchArea { mouse-cursor: pointer; clicked => { root.play(); } }
+    HorizontalLayout {
+        padding-left: 4px; padding-right: 4px; spacing: 12px;
+        play-btn := RowBtn { label: root.playing ? "Dừng" : "Nghe lại"; icon: root.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); clicked => { root.play(); } }
+        Text { text: root.item.title; color: T.fg; font-weight: root.current ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; min-width: 60px; overflow: elide; accessible-role: none; }
+        if root.wide: Text { width: 90px; text: root.item.voice; color: T.dim; vertical-alignment: center; overflow: elide; }
+        Text { width: 58px; text: root.item.length; color: T.fg; horizontal-alignment: right; vertical-alignment: center; }
+        Text { width: 112px; text: root.item.at; color: T.dim; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+        del := RowBtn { label: "Xóa bản này"; icon: @image-url("icons/close.svg"); clicked => { root.remove(); } }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
+}
 export component AppWindow inherits Window {
     title: "Listenandrepeak";
     icon: @image-url("icon.svg");
-    preferred-width: 760px;
-    preferred-height: 520px;
-    min-width: 600px;
-    min-height: 400px;
-    default-font-size: 14px;
+    background: T.bg;
+    preferred-width: 860px;
+    preferred-height: 700px;
+    min-width: 620px;
+    min-height: 460px;
+    default-font-family: T.font;
+    default-font-size: 15px;
 
     in-out property <int> page;
-    in property <bool> connected;
+    in-out property <string> draft <=> read-page.text;
+    in property <bool> connected: true;
     in property <string> state;
+    in property <bool> recording;
+    in property <bool> transcribing;
+    in-out property <string> toast;
     in property <string> last-error;
     in property <[KeyRow]> hotkeys;
+    in property <string> speak-key;
     in property <bool> tts-ready;
     in property <bool> stt-ready;
+    in property <bool> missing;
     in property <string> stt-backend;
-    in property <string> timing;
+    in property <string> read-timing;
+    in property <string> talk-timing;
     in property <int> download: -1;
     in property <[string]> voices;
-    in-out property <int> voice;
+    in-out property <int> voice: -1;
     in-out property <float> speed: 1;
     in-out property <int> language;
     in-out property <int> device;
     in-out property <bool> cues;
     in-out property <bool> restore;
+    in-out property <bool> history-on: true;
     in property <[MicRow]> mics;
-    in property <bool> auto-mic;
+    in property <bool> auto-mic: true;
+    in property <[ClipRow]> clips;
+    in property <string> clips-size;
+    in property <Player> player;
+    in property <[Seg]> segs;
 
     callback changed();
     callback speak(string);
-    callback stop();
+    callback toggle-pause();
+    callback skip(float);
+    callback seek(float);
+    pure callback snap(float, float) -> float;
+    pure callback clock(float) -> string;
+    callback play(string);
+    callback remove(string);
+    callback clear-history();
+    callback dictate();
     callback copy-last();
     callback pin(string);
     callback download-models();
     callback start-daemon();
+    callback bind-hotkeys();
+    callback edit-hotkeys();
+    callback open-log();
 
-    HorizontalLayout {
-        Rectangle {
-            width: 180px;
-            background: Palette.alternate-background.with-alpha(0.5);
-            VerticalLayout {
-                padding: 12px;
-                spacing: 4px;
-                alignment: start;
-                for t[i] in ["Chung", "Đọc", "Nhập giọng nói", "Model"]: NavItem {
-                    text: t;
-                    selected: root.page == i;
-                    clicked => { root.page = i; }
-                }
-            }
+    property <bool> has-clip: player.id != "";
+    init => { Palette.color-scheme = ColorScheme.dark; keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (!root.has-clip) { return reject; }
+            if (e.text == " ") { root.toggle-pause(); return accept; }
+            if (e.text == Key.LeftArrow) { root.skip(-10000); return accept; }
+            if (e.text == Key.RightArrow) { root.skip(10000); return accept; }
+            reject
         }
-
         VerticalLayout {
-            if !root.connected: Rectangle {
-                background: #b3261e;
-                height: 48px;
+            // Đầu cửa sổ
+            Rectangle {
+                height: 60px;
+                Rectangle { y: parent.height - 1px; height: 1px; background: T.line; }
                 HorizontalLayout {
-                    padding: 8px; padding-left: 24px; spacing: 12px;
-                    Text { text: "Phần chạy nền đang tắt."; color: white; vertical-alignment: center; horizontal-stretch: 1; }
-                    Button { text: "Khởi động"; clicked => { root.start-daemon(); } }
+                    padding-left: 20px; padding-right: 20px; spacing: 10px;
+                    VerticalLayout { alignment: center; Image { source: @image-url("icons/mark.svg"); width: 22px; height: 22px; accessible-role: none; } }
+                    Text { text: "Listenandrepeak"; font-size: 17px; font-weight: 600; color: T.fg; vertical-alignment: center; }
+                    Rectangle { width: 12px; }
+                    for t[i] in ["Đọc", "Nói", "Cài đặt"]: VerticalLayout {
+                        alignment: center;
+                        Tab { text: t; selected: root.page == i; clicked => { root.page = i; } }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.recording: VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; background: T.alert; } }
+                    Text { text: root.state; color: root.recording ? T.alert : T.dim; vertical-alignment: center; }
                 }
             }
 
-            if root.page == 0: Page {
-                Heading { text: "Chung"; }
-                Row { label: "Trạng thái"; Text { text: root.state; } }
-                Heading { text: "Phím tắt"; font-size: 16px; }
-                for k in root.hotkeys: Row { label: k.name; Text { text: k.trigger; font-weight: 600; } }
-                if root.hotkeys.length == 0: Note { text: "Chưa có phím tắt nào. Khi app khởi động, Ubuntu hỏi bạn có cho phép không; hãy bấm Thêm."; }
-                Note { text: "Đổi phím: mở Cài đặt của Ubuntu, vào Ứng dụng, chọn Listenandrepeak, rồi Phím tắt toàn cục."; }
-                Row { label: "Trả lại clipboard cũ sau khi điền text"; Switch { checked <=> root.restore; toggled => { root.changed(); } } }
-                if root.timing != "": Note { text: root.timing; }
-                if root.last-error != "": Text { text: "Lỗi gần nhất: " + root.last-error; wrap: word-wrap; color: #d9534f; }
-                HorizontalLayout { alignment: start; AboutSlint { width: 140px; height: 70px; } }
+            if !root.connected: Banner { alert: true; text: "Phần chạy nền đang tắt, nên chưa đọc và chưa nghe được."; action: "Khởi động"; clicked => { root.start-daemon(); } }
+            if root.connected && root.download >= 0: Banner { text: "Đang tải model: " + root.download + "%. Bạn có thể đóng cửa sổ này."; }
+            if root.connected && root.download < 0 && root.missing: Banner { text: "Máy này chưa có model. Cần tải một lần, tối đa 2,5 GB."; action: "Tải model"; clicked => { root.download-models(); } }
+
+            Rectangle {
+                vertical-stretch: 1;
+
+                // ---- Đọc ----
+                read-page := Rectangle {
+                    property <string> text <=> box.text;
+                    property <bool> sure;
+                    visible: root.page == 0;
+                    function read() {
+                        if (box.text != "") { root.speak(box.text); keys.focus(); }
+                    }
+                    VerticalLayout {
+                        padding: 20px; padding-bottom: 0px; spacing: 12px;
+                        box := TextArea {
+                            height: 112px;
+                            label: "Text cần đọc";
+                            placeholder: "Dán text vào đây rồi bấm Đọc." + (root.speak-key != "" ? "\nHoặc bôi đen text ở bất kỳ app nào rồi bấm " + root.speak-key + "." : "");
+                            submitted => { read-page.read(); }
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Note { text: root.read-timing; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; }
+                            Text { text: "Giọng"; color: T.dim; vertical-alignment: center; }
+                            Select { width: 170px; label: "Giọng đọc"; enabled: root.voices.length > 0 && root.connected; model: root.voices; current <=> root.voice; selected => { root.changed(); } }
+                            Btn { text: "Đọc"; primary: true; pad: 28px; enabled: root.connected && root.tts-ready && box.text != ""; clicked => { read-page.read(); } }
+                        }
+                        HorizontalLayout {
+                            height: 40px;
+                            spacing: 16px;
+                            Heading { text: "Đã đọc"; vertical-alignment: center; horizontal-stretch: 1; }
+                            if root.clips.length > 0: Text { text: root.clips-size; color: T.dim; vertical-alignment: center; }
+                            if root.clips.length > 0: Btn {
+                                quiet: true;
+                                text: read-page.sure ? "Bấm lần nữa để xóa hết" : "Xóa hết";
+                                clicked => {
+                                    if (read-page.sure) { read-page.sure = false; root.clear-history(); } else { read-page.sure = true; }
+                                }
+                            }
+                        }
+                        if root.clips.length == 0: Note {
+                            vertical-stretch: 1;
+                            text: root.history-on ? "Chưa có bản nào. Mỗi lần đọc, app lưu lại audio ở đây để bạn nghe lại ngay, không phải chạy lại model." : "Bạn đang tắt việc lưu bản đã đọc. Bật lại trong Cài đặt.";
+                        }
+                        if root.clips.length > 0: Rectangle {
+                            vertical-stretch: 1;
+                            lv := ListView {
+                            vertical-scrollbar-policy: always-off;
+                            for c in root.clips: HistoryRow {
+                                width: parent.visible-width;
+                                item: c;
+                                current: c.id == root.player.id;
+                                playing: self.current && root.player.playing;
+                                wide: root.width > 760px;
+                                play => {
+                                    if (self.current) { root.toggle-pause(); } else { root.play(c.id); }
+                                    keys.focus();
+                                }
+                                remove => { root.remove(c.id); }
+                            }
+                            }
+                            ScrollThumb { x: parent.width + 4px; height: parent.height - 8px; page: lv.visible-height; content-height: lv.content-height; content-y <=> lv.content-y; }
+                        }
+                    }
+                    Timer { interval: 4s; running: read-page.sure; triggered => { read-page.sure = false; } }
+                }
+
+                // ---- Nói ----
+                if root.page == 1: Page {
+                    Heading { text: "Nói thử"; }
+                    try := TextArea { height: 96px; label: "Text nhận được"; placeholder: "Bấm Bắt đầu nói, nói một câu, rồi bấm lần nữa. Text sẽ hiện ở đây."; }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Note { text: root.talk-timing; vertical-alignment: center; horizontal-stretch: 1; }
+                        Btn {
+                            primary: true;
+                            enabled: root.connected && root.stt-ready && !root.transcribing;
+                            text: root.recording ? "Dừng và điền text" : root.transcribing ? "Đang nhận dạng" : "Bắt đầu nói";
+                            clicked => { try.focus(); root.dictate(); }
+                        }
+                    }
+                    Row { label: "Ngôn ngữ"; note: "Tiếng Việt vẫn nhận được thuật ngữ tiếng Anh xen vào."; Segments { label: "Ngôn ngữ"; model: ["Tiếng Việt", "Tiếng Anh", "Tự nhận"]; current <=> root.language; selected => { root.changed(); } } }
+                    Row { label: "Tiếng báo khi bắt đầu và kết thúc"; Toggle { label: "Tiếng báo"; checked <=> root.cues; toggled => { root.changed(); } } }
+                    Row { label: "Câu vừa nói"; note: "Dùng khi text không vào đúng chỗ."; Btn { text: "Chép vào clipboard"; enabled: root.connected; clicked => { root.copy-last(); } } }
+                    Gap { }
+                    Heading { text: "Micro"; }
+                    Note { text: "App tự chọn mic theo mức dùng thường xuyên và thời điểm kết nối gần nhất. Bấm Ghim để luôn dùng một mic."; }
+                    if root.mics.length == 0: Text { text: "Không có mic nào đang kết nối. Cắm mic hoặc bật tai nghe Bluetooth, mic sẽ tự hiện ở đây."; color: T.fg; wrap: word-wrap; }
+                    for m in root.mics: Row {
+                        label: m.name;
+                        note: (m.active ? "Đang dùng mic này. " : "") + "Điểm: " + m.score;
+                        Btn { text: m.pinned ? "Bỏ ghim" : "Ghim"; primary: m.pinned; clicked => { root.pin(m.pinned ? "" : m.id); } }
+                    }
+                    if !root.auto-mic: HorizontalLayout { alignment: start; Btn { text: "Quay về tự chọn"; clicked => { root.pin(""); } } }
+                }
+
+                // ---- Cài đặt ----
+                if root.page == 2: Page {
+                    Heading { text: "Phím tắt"; }
+                    for k in root.hotkeys: Row { label: k.trigger; note: k.name; }
+                    if root.hotkeys.length == 0: Row {
+                        label: "Chưa có phím tắt";
+                        note: "Ubuntu sẽ mở một hộp thoại để hỏi bạn. Hãy bấm Thêm trong hộp thoại đó.";
+                        Btn { text: "Thiết lập phím tắt"; primary: true; enabled: root.connected; clicked => { root.bind-hotkeys(); } }
+                    }
+                    if root.hotkeys.length > 0: Row { label: "Đổi phím"; note: "Mở trang của app trong Cài đặt Ubuntu, rồi chọn Phím tắt toàn cục."; Btn { text: "Mở Cài đặt Ubuntu"; clicked => { root.edit-hotkeys(); } } }
+                    Gap { }
+                    Heading { text: "Đọc và nhận dạng"; }
+                    Row { label: "Lưu bản đã đọc để nghe lại"; note: "Tối đa 200 MB. Khi đầy, app xóa bản cũ nhất."; Toggle { label: "Lưu bản đã đọc"; checked <=> root.history-on; toggled => { root.changed(); } } }
+                    Row { label: "Trả lại clipboard cũ sau khi điền text"; Toggle { label: "Trả lại clipboard"; checked <=> root.restore; toggled => { root.changed(); } } }
+                    Row { label: "Chạy nhận dạng trên"; Segments { label: "Chạy nhận dạng trên"; model: ["Tự chọn", "GPU", "CPU"]; current <=> root.device; selected => { root.changed(); } } }
+                    Gap { }
+                    Heading { text: "Model"; }
+                    Row { label: "Đọc: ZeroTTS int8"; note: "Giấy phép MIT"; Text { text: root.tts-ready ? "Sẵn sàng" : "Chưa sẵn sàng"; color: T.fg; } }
+                    Row { label: "Nhận dạng: Cohere Transcribe 2.0"; note: "Giấy phép Apache-2.0"; Text { text: root.stt-ready ? "Sẵn sàng, " + root.stt-backend : "Chưa sẵn sàng"; color: T.fg; } }
+                    Note { text: "Mọi model chạy trên máy này. App chỉ dùng mạng khi bạn bấm Tải model."; }
+                    Gap { }
+                    Heading { text: "Khi có lỗi"; }
+                    Row { label: "File log"; note: root.last-error != "" ? "Lỗi gần nhất: " + root.last-error : "Log ghi giờ và từng bước, không ghi nội dung bạn đọc hay nói."; Btn { text: "Mở log"; clicked => { root.open-log(); } } }
+                    Gap { }
+                    HorizontalLayout { alignment: start; AboutSlint { width: 140px; height: 70px; } }
+                }
             }
 
-            if root.page == 1: Page {
-                Heading { text: "Đọc"; }
-                Row { label: "Giọng"; ComboBox { width: 220px; model: root.voices; current-index <=> root.voice; selected => { root.changed(); } } }
-                Row {
-                    label: "Tốc độ";
+            if root.toast != "": Rectangle {
+                Timer { interval: 12s; running: true; triggered => { root.toast = ""; } }
+                height: 48px;
+                background: T.panel;
+                Rectangle { y: 0px; height: 1px; background: T.alert; }
+                HorizontalLayout {
+                    padding-left: 20px; padding-right: 8px; spacing: 12px;
+                    Text { text: root.toast; color: T.alert; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; accessible-role: text; }
+                    VerticalLayout { alignment: center; Btn { quiet: true; label: "Đóng thông báo"; icon: @image-url("icons/close.svg"); clicked => { root.toast = ""; } } }
+                }
+            }
+
+            // Trình phát, luôn ở cuối cửa sổ
+            Rectangle {
+                height: 116px;
+                background: T.panel;
+                Rectangle { y: 0px; height: 1px; background: T.line; }
+                VerticalLayout {
+                    padding-left: 20px; padding-right: 20px; padding-top: 12px; padding-bottom: 12px; spacing: 8px;
                     HorizontalLayout {
-                        spacing: 10px;
-                        sl := Slider { width: 200px; minimum: 0.5; maximum: 2; step: 0.05; value <=> root.speed; released => { root.changed(); } }
-                        Text { width: 44px; text: round(root.speed * 100) / 100 + "×"; vertical-alignment: center; }
+                        spacing: 14px;
+                        Text { width: 56px; text: root.has-clip ? root.player.pos-text : "0:00"; color: root.has-clip ? T.fg : T.dim; vertical-alignment: center; }
+                        Timeline {
+                            horizontal-stretch: 1;
+                            enabled: root.has-clip;
+                            pos: root.player.pos; ready: root.player.ready; total: root.player.total;
+                            pos-text: root.player.pos-text;
+                            segs: root.segs;
+                            snap(a, b) => { root.snap(a, b) }
+                            clock(a) => { root.clock(a) }
+                            seek(ms) => { root.seek(ms); }
+                        }
+                        Text { width: 56px; text: root.has-clip ? root.player.total-text : "0:00"; color: T.dim; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Btn { text: "−10 s"; label: "Lùi 10 giây"; enabled: root.has-clip; clicked => { root.skip(-10000); } }
+                        Btn { width: 64px; primary: true; label: root.player.playing ? "Dừng" : "Nghe tiếp"; enabled: root.has-clip; icon: root.player.playing ? @image-url("icons/pause.svg") : @image-url("icons/play.svg"); clicked => { root.toggle-pause(); } }
+                        Btn { text: "+10 s"; label: "Tới 10 giây"; enabled: root.has-clip; clicked => { root.skip(10000); } }
+                        Rectangle { width: 4px; }
+                        Text { text: root.has-clip ? root.player.title : "Chưa mở bản nào"; color: root.has-clip ? T.fg : T.dim; vertical-alignment: center; horizontal-stretch: 1; min-width: 40px; overflow: elide; }
+                        Btn { text: "−"; label: "Đọc chậm hơn"; pad: 10px; enabled: root.connected && root.speed > 0.51; clicked => { root.speed = max(0.5, root.speed - 0.1); root.changed(); } }
+                        Text { width: 48px; text: round(root.speed * 100) / 100 + "×"; color: root.connected ? T.fg : T.dim; horizontal-alignment: center; vertical-alignment: center; }
+                        Btn { text: "+"; label: "Đọc nhanh hơn"; pad: 10px; enabled: root.connected && root.speed < 1.99; clicked => { root.speed = min(2, root.speed + 0.1); root.changed(); } }
                     }
                 }
-                Text { text: "Nghe thử"; }
-                sample := LineEdit { text: "Hôm nay chúng ta fine-tuning model trên GPU."; accepted(t) => { root.speak(t); } }
-                HorizontalLayout {
-                    spacing: 8px; alignment: start;
-                    Button { text: "Đọc"; primary: true; enabled: root.tts-ready; clicked => { root.speak(sample.text); } }
-                    Button { text: "Dừng"; clicked => { root.stop(); } }
-                }
-            }
-
-            if root.page == 2: Page {
-                Heading { text: "Nhập giọng nói"; }
-                Row { label: "Ngôn ngữ"; note: "Tiếng Việt vẫn nhận được thuật ngữ tiếng Anh xen vào."; ComboBox { width: 220px; model: ["Tiếng Việt", "Tiếng Anh", "Tự nhận"]; current-index <=> root.language; selected => { root.changed(); } } }
-                Row { label: "Tiếng báo khi bắt đầu và kết thúc"; Switch { checked <=> root.cues; toggled => { root.changed(); } } }
-                Row { label: "Câu vừa nói"; note: "Dùng khi text không vào đúng chỗ."; Button { text: "Chép vào clipboard"; enabled: root.connected; clicked => { root.copy-last(); } } }
-                Heading { text: "Micro"; font-size: 16px; }
-                Note { text: "App tự chọn mic theo mức dùng thường xuyên và thời điểm kết nối gần nhất. Bấm Ghim để luôn dùng một mic."; }
-                if root.mics.length == 0: Text { text: "Không có mic nào đang kết nối."; }
-                for m in root.mics: Row {
-                    label: (m.active ? "● " : "") + m.name;
-                    note: (m.active ? "Đang chọn, " : "") + "điểm " + m.score;
-                    Button { text: m.pinned ? "Bỏ ghim" : "Ghim"; clicked => { root.pin(m.pinned ? "" : m.id); } }
-                }
-                if !root.auto-mic: Button { text: "Quay về tự chọn"; clicked => { root.pin(""); } }
-            }
-
-            if root.page == 3: Page {
-                Heading { text: "Model"; }
-                Row { label: "Đọc"; note: "ZeroTTS int8, giấy phép MIT"; Text { text: root.tts-ready ? "Sẵn sàng" : "Chưa sẵn sàng"; } }
-                Row { label: "Nhận dạng giọng nói"; note: "Cohere Transcribe 2.0, giấy phép Apache-2.0"; Text { text: root.stt-ready ? root.stt-backend : "Chưa sẵn sàng"; } }
-                Row { label: "Chạy nhận dạng trên"; ComboBox { width: 220px; model: ["Tự chọn", "GPU", "CPU"]; current-index <=> root.device; selected => { root.changed(); } } }
-                if root.download >= 0: VerticalLayout {
-                    spacing: 6px;
-                    Text { text: "Đang tải: " + root.download + " %"; }
-                    ProgressIndicator { progress: root.download / 100; }
-                }
-                if root.download < 0 && !(root.tts-ready && root.stt-ready): HorizontalLayout { alignment: start; Button { text: "Tải model (tối đa 2,5 GB)"; primary: true; enabled: root.connected; clicked => { root.download-models(); } } }
-                Note { text: "Mọi model chạy trên máy này. App chỉ dùng mạng khi bạn bấm Tải model."; }
             }
         }
     }
