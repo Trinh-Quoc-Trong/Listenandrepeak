@@ -116,18 +116,55 @@ impl PushToTalk {
     }
 }
 
-/// Bỏ autorepeat cho phím bật/tắt.
+#[derive(Debug, PartialEq, Clone, Copy)]
+pub enum Press {
+    Tap,
+    /// Gửi khi bắt đầu giữ, rồi lặp lại sau mỗi `HOLD_EVERY` cho đến khi nhả.
+    Hold,
+}
+const HOLD_EVERY: Duration = Duration::from_millis(700);
+
+/// Một phím làm hai việc: bấm và giữ. `Tap` được gửi ngay khi nhấn, không chờ xem có giữ không.
 #[derive(Default)]
-pub struct Debounce(Repeat);
-impl Debounce {
-    pub fn new(delay: Duration) -> Debounce {
-        Debounce(Repeat { delay, ..Default::default() })
+pub struct TapHold {
+    repeat: Repeat,
+    /// Lần nhấn đúng lúc autorepeat phải bắt đầu: chưa biết là giữ hay là bấm lần hai.
+    unsure: Option<Duration>,
+    next_hold: Duration,
+}
+impl TapHold {
+    pub fn new(delay: Duration) -> TapHold {
+        TapHold { repeat: Repeat { delay, ..Default::default() }, ..Default::default() }
     }
-    pub fn pressed(&mut self, now: Duration) -> bool {
-        !self.0.pressed(now)
+    pub fn pressed(&mut self, now: Duration) -> Option<Press> {
+        let was = self.repeat.repeating;
+        if !self.repeat.pressed(now) {
+            self.unsure = None;
+            return Some(Press::Tap);
+        }
+        if !was {
+            self.unsure = Some(now);
+            return None;
+        }
+        // Lần lặp thứ hai đến ngay sau đó: chắc chắn là đang giữ.
+        if self.unsure.take().is_some() || now >= self.next_hold {
+            self.next_hold = now + HOLD_EVERY;
+            return Some(Press::Hold);
+        }
+        None
+    }
+    /// Gọi đều khi `waiting()`: không có lần lặp nào theo sau thì đó là một lần bấm thật.
+    pub fn tick(&mut self, now: Duration) -> Option<Press> {
+        self.unsure.take_if(|t| now.saturating_sub(*t) > FASTEST_HUMAN)?;
+        self.repeat.repeating = false;
+        Some(Press::Tap)
+    }
+    pub fn waiting(&self) -> bool {
+        self.unsure.is_some()
     }
     pub fn released(&mut self) {
-        self.0.released();
+        self.unsure = None;
+        self.repeat.released();
     }
 }
 
@@ -189,9 +226,9 @@ mod tests {
     #[test]
     fn bam_don_ma_khong_co_su_kien_nha_phim() {
         // Nhả modifier trước: portal không báo nhả. Mỗi lần bấm vẫn phải có tác dụng.
-        let mut d = Debounce::default();
+        let mut d = TapHold::default();
         for t in [0, 350, 700, 1000, 1250, 1900, 2300] {
-            assert!(d.pressed(ms(t)), "lần bấm ở {t} ms bị nuốt");
+            assert_eq!(d.pressed(ms(t)), Some(Press::Tap), "lần bấm ở {t} ms bị nuốt");
         }
         let mut p = PushToTalk::default();
         assert_eq!(p.pressed(ms(0)), Some(Start));
@@ -199,21 +236,34 @@ mod tests {
         assert_eq!(p.pressed(ms(800)), Some(Start));
     }
     #[test]
-    fn giu_phim_roi_nha_modifier_truoc_thi_lan_sau_van_nhan() {
-        let mut d = Debounce::new(ms(300));
-        assert!(d.pressed(ms(0)));
-        for t in (300..1000).step_by(30) {
-            assert!(!d.pressed(ms(t)), "autorepeat ở {t} ms");
-        }
-        assert!(d.pressed(ms(1200)));
+    fn bam_lai_dung_luc_autorepeat_bat_dau() {
+        let mut d = TapHold::default();
+        assert_eq!(d.pressed(ms(0)), Some(Press::Tap));
+        assert_eq!(d.pressed(ms(505)), None);
+        assert!(d.waiting());
+        assert_eq!(d.tick(ms(560)), None);
+        assert_eq!(d.tick(ms(640)), Some(Press::Tap));
+        assert!(!d.waiting());
+        assert_eq!(d.pressed(ms(1100)), Some(Press::Tap));
     }
     #[test]
-    fn debounce_cho_tts() {
-        let mut d = Debounce::default();
-        assert!(d.pressed(ms(0)));
-        assert!(!d.pressed(ms(500)));
-        assert!(!d.pressed(ms(533)));
-        d.released();
-        assert!(d.pressed(ms(600)));
+    fn giu_phim_thi_lap_lai_moi_700_ms() {
+        for release in [true, false] {
+            let mut d = TapHold::new(ms(300));
+            let mut holds = vec![];
+            assert_eq!(d.pressed(ms(0)), Some(Press::Tap));
+            for t in (300..2000).step_by(30) {
+                match d.pressed(ms(t)) {
+                    Some(Press::Hold) => holds.push(t),
+                    x => assert_eq!(x, None),
+                }
+                assert_eq!(d.tick(ms(t + 20)), None);
+            }
+            assert_eq!(holds, [330, 1050, 1770]);
+            if release {
+                d.released();
+            }
+            assert_eq!(d.pressed(ms(2400)), Some(Press::Tap));
+        }
     }
 }

@@ -1,5 +1,5 @@
 """Phím tắt thật qua portal, trong GNOME ảo: tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py [thư mục ảnh]
-Đặt OLD=<lar bản cũ> để thử cả việc nâng cấp từ bản chỉ có 2 phím."""
+Đặt OLD=<lar 0.1.1> để thử cả việc nâng cấp từ bản có 5 phím."""
 from box import *
 from keys import Keys, shot
 
@@ -49,16 +49,17 @@ def answer(d, where, n, name):
 
 if os.environ.get("OLD"):
     d = start(os.environ["OLD"])
-    answer(d, ADD, 2, "cu")
-    check("bản cũ: 2 phím được phép", len(keys(d)) == 2, keys(d))
+    answer(d, ADD, 5, "cu")
+    check("bản cũ: 5 phím được phép", len(keys(d)) == 5, keys(d))
     d.stop()
 d = start(LAR)
 time.sleep(1.5)
 shot(f"{SHOTS}/moi.png")
 if not keys(d):
-    answer(d, ADD, 5, "hoi")
-check("5 phím được phép", len(keys(d)) == 5, d.st["hotkeys"])
-S = ("super", "alt", "r") if os.environ.get("OLD") else (*MOD, "s")
+    check("nâng cấp không phải hỏi lại", not os.environ.get("OLD"))
+    answer(d, ADD, 2, "hoi")
+check("2 phím được phép", len(keys(d)) == 2, d.st["hotkeys"])
+S = (*MOD, "s")
 LONG = "Đây là bản số {}, dài đủ để còn kịp bấm phím trong lúc app đang đọc, rồi mới dừng lại ở cuối câu này."
 
 
@@ -67,7 +68,7 @@ def state(t=0.3):
     return d.st["state"]
 
 
-for i in range(4):
+for i in range(3):
     wl(LONG.format(i))
     k.combo(*S)
     a = state()
@@ -90,30 +91,37 @@ for _ in range(5):
 check("bấm dồn 5 lần, nhả modifier trước: lần nào cũng nhận", got == ["speaking", "idle"] * 2 + ["speaking"], got)
 d.ok("stop_speak")
 time.sleep(0.8)
+
+
+def pos():
+    return d.st["player"]["pos_ms"]
+
+
 wl(LONG.format("giữ lâu"))
 k.combo(*S, hold=1.6, release=S)
-check("giữ phím 1,6 s, nhả Super/Ctrl trước: chỉ tính một lần bấm", state() == "speaking")
+check("giữ phím khi bắt đầu đoạn mới: chỉ đọc, không lùi", state() == "speaking" and pos() > 1200, pos())
 wl(LONG.format("mới bôi đen"))
 k.combo(*S)
 s = (time.sleep(0.4), d.st)[1]
 check("đang đọc, bôi đen đoạn khác: chuyển sang đoạn mới", s["state"] == "speaking" and "mới bôi đen" in s["player"]["title"], s["player"]["title"][:30])
+time.sleep(1.2)
 k.combo(*S)
-check("bấm lại, không bôi đen gì mới: dừng", state() == "idle")
+a, p = state(), pos()
+check("bấm lại, không bôi đen gì mới: dừng tại chỗ", a == "idle" and p > 1000, p)
 k.combo(*S)
-time.sleep(1.5)
-k.combo(*MOD, "a")
-time.sleep(0.2)
-s = d.st
-check("phím A tạm dừng", s["state"] == "idle" and s["player"]["pos_ms"] > 800, s["player"]["pos_ms"])
-k.combo(*MOD, "a")
-time.sleep(0.4)
-s2 = d.st
-check("phím A nghe tiếp từ chỗ cũ", s2["state"] == "speaking" and 0 < s2["player"]["pos_ms"] - s["player"]["pos_ms"] < 900, s2["player"]["pos_ms"])
-k.combo(*MOD, "z")
-check("phím Z lùi về đầu", (time.sleep(0.2), d.st["player"]["pos_ms"])[1] < 600)
-d.until(lambda s: s["player"]["complete"], 20)
-k.combo(*MOD, "x")
-check("phím X tới hết bản", d.idle(4)["player"]["pos_ms"] > 4000)
+a, q = state(0.4), pos()
+check("bấm nữa: nghe tiếp từ chỗ cũ", a == "speaking" and 0 < q - p < 900, (p, q))
+k.combo(*S, hold=0.75)
+a, q = state(0.05), pos()
+check("giữ phím khi đang đọc: lùi 10 giây và đọc tiếp", a == "speaking" and q < 700, q)
+d.idle()
+k.combo(*S)
+check("đã đọc hết, bấm lại: đọc lại từ đầu", state() == "speaking" and pos() < 900, pos())
+k.combo(*S)
+time.sleep(0.3)
+for x in "azx":
+    k.combo(*MOD, x)
+check("các phím A, Z, X không còn tác dụng", state() == "idle")
 d.stop()
 print("\n".join(l for l in d.log().splitlines() if "phím" in l)[-600:])
 sys.exit(bad > 0)

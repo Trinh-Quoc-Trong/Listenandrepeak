@@ -6,16 +6,14 @@ use ashpd::desktop::{
     global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
 };
 use futures_util::StreamExt;
-use lar_core::hotkey::Debounce;
-use std::{collections::HashMap, sync::Arc, thread, time::Duration};
+use lar_core::hotkey::{Press, TapHold};
+use std::{sync::Arc, thread, time::Duration};
 
-/// (id, mô tả hiện trong hộp thoại của Ubuntu, phím gợi ý). Hai phím đầu là phím chính.
-const KEYS: [(&str, &str, &str); 5] = [
-    ("speak", "Đọc text bôi đen. Đang đọc thì dừng, hoặc chuyển sang đoạn vừa bôi đen", "CTRL+ALT+SHIFT+s"),
-    ("dictate", "Giữ để nói, hoặc bấm để bật và tắt", "CTRL+ALT+SHIFT+d"),
-    ("pause", "Tạm dừng, bấm lại để nghe tiếp", "CTRL+ALT+SHIFT+a"),
-    ("back", "Lùi 10 giây", "CTRL+ALT+SHIFT+z"),
-    ("forward", "Tới 10 giây", "CTRL+ALT+SHIFT+x"),
+/// (id, mô tả hiện trong hộp thoại của Ubuntu, phím gợi ý). Chỉ hai phím: bấm và giữ làm
+/// các việc khác nhau, thay cho nhiều phím phải nhớ.
+const KEYS: [(&str, &str, &str); 2] = [
+    ("speak", "Đọc: bấm để đọc, dừng, nghe tiếp; giữ để lùi 10 giây", "CTRL+ALT+SHIFT+s"),
+    ("dictate", "Nói: giữ để nói, hoặc bấm để bật và tắt", "CTRL+ALT+SHIFT+d"),
 ];
 
 enum End {
@@ -33,20 +31,13 @@ pub fn spawn(app: Arc<App>) {
                 if let Err(e) = ashpd::register_host_app(lar_core::APP_ID.try_into().expect("app id")).await {
                     log!("portal không nhận app id: {e}");
                 }
-                let mut keys = &KEYS[..];
                 loop {
-                    match session(&app, keys).await {
-                        // Người dùng từ chối các phím mới thêm thì vẫn giữ những phím họ đã cho phép trước đó.
-                        Ok(End::Denied) if keys.len() > 2 && marker().exists() => {
-                            keys = &KEYS[..2];
-                            continue;
-                        }
+                    match session(&app).await {
                         Ok(End::Denied) => {
                             log!("phím tắt bị từ chối");
                             app.edit(|s| s.last_error = "Phím tắt chưa được cho phép".into());
                             notify::show("Phím tắt chưa được cho phép", "Mở Listenandrepeak, vào Cài đặt và bấm Thiết lập phím tắt.");
                             app.ask_hotkeys.notified().await;
-                            keys = &KEYS[..];
                             continue;
                         }
                         Ok(End::PortalGone) => log!("portal khởi động lại, đăng ký lại phím tắt"),
@@ -60,12 +51,7 @@ pub fn spawn(app: Arc<App>) {
         .expect("tạo luồng phím tắt");
 }
 
-/// File này có nghĩa là người dùng đã từng cho phép phím tắt.
-fn marker() -> std::path::PathBuf {
-    lar_core::paths::mic_history().with_file_name("hotkeys-allowed")
-}
-
-async fn session(app: &Arc<App>, keys: &[(&str, &str, &str)]) -> anyhow::Result<End> {
+async fn session(app: &Arc<App>) -> anyhow::Result<End> {
     let bus = zbus::Connection::session().await?;
     let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
     let mut owner = dbus.receive_name_owner_changed_with_args(&[(0, "org.freedesktop.portal.Desktop")]).await?;
@@ -76,7 +62,7 @@ async fn session(app: &Arc<App>, keys: &[(&str, &str, &str)]) -> anyhow::Result<
     let mut off = portal.receive_deactivated().await?;
     let mut closed = session.receive_closed().await?;
     let mut changed = portal.receive_shortcuts_changed().await?;
-    let new: Vec<NewShortcut> = keys.iter().map(|(id, what, key)| NewShortcut::new(*id, *what).preferred_trigger(*key)).collect();
+    let new: Vec<NewShortcut> = KEYS.iter().map(|(id, what, key)| NewShortcut::new(*id, *what).preferred_trigger(*key)).collect();
     let bound = match portal.bind_shortcuts(&session, &new, None, BindShortcutsOptions::default()).await?.response() {
         Ok(b) => b,
         Err(ashpd::Error::Response(_)) => return Ok(End::Denied),
@@ -89,13 +75,12 @@ async fn session(app: &Arc<App>, keys: &[(&str, &str, &str)]) -> anyhow::Result<
     show(bound.shortcuts());
     log!("phím tắt được phép: {:?}", bound.shortcuts().iter().map(|s| (s.id(), s.trigger_description())).collect::<Vec<_>>());
     if !bound.shortcuts().is_empty() {
-        let _ = lar_core::config::write_atomic(&marker(), b"");
         app.edit(|s| if s.last_error == "Phím tắt chưa được cho phép" { s.last_error.clear() });
     }
 
     let delay = repeat_delay();
     app.set_repeat_delay(delay);
-    let mut tap: HashMap<String, Debounce> = HashMap::new();
+    let mut read = TapHold::new(delay);
     let t0 = std::time::Instant::now();
     let mut watch = false;
     loop {
@@ -105,16 +90,19 @@ async fn session(app: &Arc<App>, keys: &[(&str, &str, &str)]) -> anyhow::Result<
                     app.dictate_pressed();
                     watch = true;
                 }
-                id => if tap.entry(id.to_owned()).or_insert_with(|| Debounce::new(delay)).pressed(t0.elapsed()) {
-                    act(app, id);
-                },
+                "speak" => act(app, read.pressed(t0.elapsed())),
+                _ => {}
             },
             Some(e) = off.next() => match { log!("phím {}: nhả", e.shortcut_id()); e.shortcut_id() } {
                 "dictate" => app.dictate_released(),
-                id => if let Some(d) = tap.get_mut(id) { d.released() },
+                "speak" => read.released(),
+                _ => {}
             },
             Some(e) = changed.next() => show(e.shortcuts()),
-            _ = tokio::time::sleep(Duration::from_millis(50)), if watch => watch = app.dictate_tick(),
+            _ = tokio::time::sleep(Duration::from_millis(50)), if watch || read.waiting() => {
+                act(app, read.tick(t0.elapsed()));
+                watch = watch && app.dictate_tick();
+            }
             Some(_) = closed.next() => {
                 log!("portal đã đóng phiên phím tắt");
                 return Ok(End::PortalGone);
@@ -141,19 +129,11 @@ fn repeat_delay() -> Duration {
     Duration::from_millis(ms.unwrap_or(500))
 }
 
-fn act(app: &Arc<App>, id: &str) {
-    match id {
-        "speak" => app.report(app.toggle_speak()),
-        "pause" => {
-            app.note_selection();
-            // Chưa có bản nào mở thì phím này không làm gì.
-            if let Err(e) = app.toggle_pause() {
-                log!("tạm dừng: {e:#}");
-            }
-        }
-        "back" => app.seek(|at| at - 10_000),
-        "forward" => app.seek(|at| at + 10_000),
-        _ => {}
+fn act(app: &Arc<App>, p: Option<Press>) {
+    match p {
+        Some(Press::Tap) => app.report(app.toggle_speak()),
+        Some(Press::Hold) => app.hold_speak(),
+        None => {}
     }
 }
 

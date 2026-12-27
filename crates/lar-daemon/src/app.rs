@@ -56,6 +56,8 @@ struct Deck {
     /// Đoạn đang bôi đen lúc bắt đầu đọc. Bấm phím đọc lần nữa mà đoạn bôi đen vẫn thế
     /// thì người dùng muốn dừng; khác đi thì họ muốn đọc đoạn mới.
     seen: String,
+    /// Lần bấm phím đọc gần nhất là dừng hoặc nghe tiếp, nên giữ phím có nghĩa là lùi lại.
+    can_rewind: bool,
 }
 enum Dictate {
     Start { mic: Source, rec: Recording, at: Instant },
@@ -243,29 +245,45 @@ impl App {
         r
     }
 
+    /// Phím đọc. Có đoạn mới bôi đen thì đọc đoạn đó. Không có thì dừng, hoặc nghe tiếp.
     pub fn toggle_speak(self: &Arc<Self>) -> Result<()> {
         let t0 = Instant::now();
         let was = self.state() == State::Speaking;
         if was {
             self.stop_speak(); // im lặng ngay, rồi mới xem người dùng có bôi đen đoạn khác không
         }
-        let sel = insert::selected_text();
-        log!("lệnh đọc: đang đọc = {was}, bôi đen = {:?} ký tự, lấy trong {} ms", sel.as_ref().map(|t| t.chars().count()).ok(), t0.elapsed().as_millis());
+        let sel = insert::selected_text().map(|t| if t.trim().is_empty() { String::new() } else { t });
+        let voice = self.config().voice;
+        let (new, midway) = {
+            let mut d = self.deck.lock().unwrap();
+            let new = sel.as_ref().is_ok_and(|t| !t.is_empty() && *t != d.seen);
+            let midway = d.clip.as_ref().is_some_and(|c| d.frame < c.frames() || !c.ended());
+            let other_voice = d.clip.as_ref().is_some_and(|c| c.voice != voice) && sel.as_ref().is_ok_and(|t| !t.is_empty());
+            d.can_rewind = !new;
+            (new, midway && (was || !other_voice))
+        };
+        log!("phím đọc: đang đọc = {was}, bôi đen = {:?} ký tự, đoạn mới = {new}, đang dở = {midway}, {} ms", sel.as_ref().map(|t| t.chars().count()).ok(), t0.elapsed().as_millis());
         match sel {
-            Ok(t) if t.trim().is_empty() => {
-                if !was {
-                    notify::show("Chưa có gì để đọc", "Bôi đen một đoạn text rồi bấm lại.");
-                }
-            }
-            Ok(t) if was && t == self.deck.lock().unwrap().seen => log!("không có đoạn bôi đen mới, nên dừng"),
+            _ if was && !new => {} // đã dừng ở trên
+            _ if !new && midway => self.resume()?,
+            Ok(t) if t.is_empty() => notify::show("Chưa có gì để đọc", "Bôi đen một đoạn text rồi bấm lại."),
             Ok(t) => {
                 self.deck.lock().unwrap().seen.clone_from(&t);
                 self.speak(&t, t0)?;
             }
-            Err(e) if was => log!("không xem được đoạn bôi đen: {e:#}"),
             Err(e) => self.fail("Không đọc được đoạn bôi đen", &e),
         }
         Ok(())
+    }
+    /// Giữ phím đọc: lùi 10 giây rồi nghe tiếp. Lúc vừa bắt đầu một đoạn mới thì không có gì để lùi.
+    pub fn hold_speak(&self) {
+        self.with_deck(|d, state| {
+            if d.can_rewind && d.clip.is_some() && matches!(state, State::Idle | State::Speaking) {
+                d.frame = d.frame.saturating_sub((10_000 / FRAME_MS) as usize);
+                d.playing = true;
+                log!("giữ phím: lùi về {} ms", d.frame as u64 * FRAME_MS);
+            }
+        });
     }
     /// Khi việc đọc bắt đầu từ cửa sổ hay CLI: ghi lại đoạn đang bôi đen sẵn, để lần bấm phím
     /// kế tiếp hiểu là dừng chứ không phải đọc đoạn cũ đó.
