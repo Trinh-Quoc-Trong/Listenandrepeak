@@ -12,6 +12,7 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 
 ## Để sau
 
+- [ ] Khi có mic: đo xem tiếng đọc còn dư trong loa Bluetooth (trễ khoảng 0,16 s) có lọt vào đầu câu nói không.
 - [ ] Chạy liên tục 8 giờ, xem RAM và lỗi.
 - [ ] Điền text khi còn giữ Ctrl/Alt/Shift: hiện app chờ 200 ms, vẫn có thể hụt. Khi hụt, bấm **Chép vào clipboard** ở tab Nói.
 - [ ] Nhận dạng từ Anh nói lướt trong câu Việt: hiện đúng 71,6% trên video công nghệ. Hướng thử: danh sách thuật ngữ riêng của bạn.
@@ -20,6 +21,10 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 - [ ] Bản cho Ubuntu cũ hơn 26.04 (gói hiện cần glibc 2.43), Linux khác (KDE, X11), rồi Windows, macOS.
 
 ## Đã xong
+
+### 0.2.1
+
+- [x] Bôi đen đoạn mới rồi bấm phím đọc trong lúc đang nói: nói xong, bấm lại thì app đọc đúng đoạn mới.
 
 ### 0.2.0
 

@@ -19,7 +19,7 @@ Mở **Listenandrepeak** từ danh sách ứng dụng để tua, nghe lại các
 
 1. Cài [Rust](https://rustup.rs) và thư viện cần để build: `sudo apt install clang libclang-dev ninja-build glslc spirv-headers libvulkan-dev libpipewire-0.3-dev libdbus-1-dev libxkbcommon-dev libfontconfig-dev libssl-dev`
 2. Tạo gói: `packaging/linux/build-deb.sh`
-3. Cài gói: `sudo apt install ./dist/listenandrepeak_0.2.0_amd64.deb`
+3. Cài gói: `sudo apt install ./dist/listenandrepeak_*_amd64.deb`
 4. Đăng xuất rồi đăng nhập lại. App tự chạy nền từ đây.
 5. Mở **Listenandrepeak** và bấm **Tải model** (tối đa 2,5 GB).
 6. Vào **Cài đặt**, bấm **Thiết lập phím tắt**, rồi đồng ý trong hộp thoại của Ubuntu.
