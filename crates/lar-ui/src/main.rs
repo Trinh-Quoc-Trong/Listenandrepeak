@@ -45,12 +45,6 @@ fn sentence(s: &str) -> String {
     let mut c = s.chars();
     c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
-fn megabytes(b: u64) -> String {
-    match b as f64 / 1e6 {
-        m if m < 10.0 => format!("{m:.1}").replace('.', ","),
-        m => format!("{m:.0}"),
-    }
-}
 /// "18:40", "Hôm qua 18:40" hoặc "24/12 18:40".
 fn day(at: u64, now: chrono::DateTime<chrono::Local>) -> String {
     let Some(t) = chrono::DateTime::from_timestamp(at as i64, 0) else { return String::new() };
@@ -94,7 +88,7 @@ struct Update {
     /// `None` khi daemon không chạy.
     status: Option<Status>,
     /// Chỉ có khi danh sách đã đổi.
-    history: Option<(Vec<HistoryItem>, u64, u64)>,
+    history: Option<Vec<HistoryItem>>,
     /// Lỗi của lệnh người dùng vừa bấm.
     error: Option<String>,
 }
@@ -139,7 +133,6 @@ fn apply(ui: &AppWindow, shown: &mut Shown, new: Update) {
     if shown.started && s.last_error != old.last_error && !s.last_error.is_empty() {
         ui.set_toast((&s.last_error).into());
     }
-    ui.set_read_timing(s.tts_first_audio_ms.map_or(String::new(), |x| format!("Lần gần nhất có tiếng sau {x} ms.")).into());
     ui.set_talk_timing(s.stt_latency_ms.map_or(String::new(), |x| format!("Lần gần nhất có text sau {x} ms.")).into());
 
     if !shown.started || old.hotkeys != s.hotkeys {
@@ -202,8 +195,7 @@ fn apply(ui: &AppWindow, shown: &mut Shown, new: Update) {
     ui.set_auto_mic(s.config.pinned_mic.is_empty());
 
     let changed = new.history.is_some();
-    if let Some((items, bytes, limit)) = new.history {
-        ui.set_clips_size(format!("{} / {} MB", megabytes(bytes), limit / 1_000_000).into());
+    if let Some(items) = new.history {
         shown.history = items;
     }
     if changed || new_voices {
@@ -244,10 +236,10 @@ fn talk(rx: mpsc::Receiver<Request>, ui: slint::Weak<AppWindow>, shown: impl Fn(
         }
         if let Ok(Response::Status { status }) = ipc::call(&Request::Status) {
             if rev != Some(status.history_rev)
-                && let Ok(Response::History { items, bytes, limit }) = ipc::call(&Request::History)
+                && let Ok(Response::History { items, .. }) = ipc::call(&Request::History)
             {
                 rev = Some(status.history_rev);
-                u.history = Some((items, bytes, limit));
+                u.history = Some(items);
             }
             u.status = Some(*status);
         } else {
@@ -401,9 +393,8 @@ mod tests {
         PlayerInfo { ends, total_ms, ..Default::default() }
     }
     #[test]
-    fn dong_ho_va_dung_luong() {
+    fn dong_ho() {
         assert_eq!([0, 59_999, 60_000, 3_725_000].map(clock), ["0:00", "0:59", "1:00", "1:02:05"]);
-        assert_eq!([0, 1_240_000, 12_400_000, 200_000_000].map(megabytes), ["0,0", "1,2", "12", "200"]);
     }
     #[test]
     fn do_dai_va_cau_loi() {

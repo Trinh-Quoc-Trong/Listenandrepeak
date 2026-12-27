@@ -31,7 +31,7 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 - [x] Chỉ còn 2 phím tắt, bấm và giữ làm việc khác nhau. Bỏ 3 phím A, Z, X.
 - [x] Giao diện mới: nền đen vũ trụ, chữ trắng, góc vuông sắc, font đóng gói kèm app.
 - [x] Thanh thời gian: tua, dừng, nghe tiếp, ±10 s, tốc độ.
-- [x] Danh sách bản đã đọc: nghe lại, xóa từng bản, xóa hết, hiện dung lượng trên 200 MB.
+- [x] Danh sách bản đã đọc: nghe lại, xóa từng bản, xóa hết, tối đa 200 MB.
 - [x] Ô dán text để đọc trong cửa sổ, nút Thiết lập phím tắt, nút Mở log, hiện lỗi của daemon.
 - [x] Icon riêng ở khay hệ thống, không còn trùng icon micro của hệ thống.
 - [x] `agy` tấn công và phản biện: 14 phát hiện, xem [phan-bien-03.md](docs/review/phan-bien-03.md).

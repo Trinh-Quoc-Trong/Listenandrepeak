@@ -100,7 +100,6 @@ export component AppWindow inherits Window {
     in property <bool> stt-ready;
     in property <bool> missing;
     in property <string> stt-backend;
-    in property <string> read-timing;
     in property <string> talk-timing;
     in property <int> download: -1;
     in property <[string]> voices;
@@ -114,7 +113,6 @@ export component AppWindow inherits Window {
     in property <[MicRow]> mics;
     in property <bool> auto-mic: true;
     in property <[ClipRow]> clips;
-    in property <string> clips-size;
     in property <Player> player;
     in property <[Seg]> segs;
 
@@ -193,7 +191,7 @@ export component AppWindow inherits Window {
                         }
                         HorizontalLayout {
                             spacing: 12px;
-                            Note { text: root.read-timing; vertical-alignment: center; horizontal-stretch: 1; wrap: no-wrap; overflow: elide; }
+                            Rectangle { horizontal-stretch: 1; }
                             Text { text: "Giọng"; color: T.dim; vertical-alignment: center; }
                             Select { width: 170px; label: "Giọng đọc"; enabled: root.voices.length > 0 && root.connected; model: root.voices; current <=> root.voice; selected => { root.changed(); } }
                             Btn { text: "Đọc"; primary: true; pad: 28px; enabled: root.connected && root.tts-ready && box.text != ""; clicked => { read-page.read(); } }
@@ -202,7 +200,6 @@ export component AppWindow inherits Window {
                             height: 40px;
                             spacing: 16px;
                             Heading { text: "Đã đọc"; vertical-alignment: center; horizontal-stretch: 1; }
-                            if root.clips.length > 0: Text { text: root.clips-size; color: T.dim; vertical-alignment: center; }
                             if root.clips.length > 0: Btn {
                                 quiet: true;
                                 text: read-page.sure ? "Bấm lần nữa để xóa hết" : "Xóa hết";
@@ -252,7 +249,7 @@ export component AppWindow inherits Window {
                             clicked => { try.focus(); root.dictate(); }
                         }
                     }
-                    Row { label: "Ngôn ngữ"; note: "Tiếng Việt vẫn nhận được thuật ngữ tiếng Anh xen vào."; Segments { label: "Ngôn ngữ"; model: ["Tiếng Việt", "Tiếng Anh", "Tự nhận"]; current <=> root.language; selected => { root.changed(); } } }
+                    Row { label: "Ngôn ngữ"; note: "VI vẫn nhận được thuật ngữ tiếng Anh xen vào."; Segments { label: "Ngôn ngữ"; model: ["VI", "EN", "Auto"]; current <=> root.language; selected => { root.changed(); } } }
                     Row { label: "Tiếng báo khi bắt đầu và kết thúc"; Toggle { label: "Tiếng báo"; checked <=> root.cues; toggled => { root.changed(); } } }
                     Row { label: "Câu vừa nói"; note: "Dùng khi text không vào đúng chỗ."; Btn { text: "Chép vào clipboard"; enabled: root.connected; clicked => { root.copy-last(); } } }
                     Gap { }
