@@ -1,4 +1,5 @@
 //! Trạng thái mic: lịch sử dùng lưu trên đĩa, cộng danh sách đang cắm.
+use lar_core::log;
 use crate::audio::Source;
 use lar_core::{config::write_atomic, ipc::MicInfo, mic};
 use serde::{Deserialize, Serialize};
@@ -54,6 +55,7 @@ impl Mics {
                 e.silent_at = None;
             }
         }
+        log!("mic đang có: {:?}", sources.iter().map(|s| &s.id).collect::<Vec<_>>());
         self.now = sources;
         self.save();
     }
@@ -116,7 +118,7 @@ impl Mics {
         if let Ok(b) = serde_json::to_vec_pretty(&self.log)
             && let Err(e) = write_atomic(&self.path, &b)
         {
-            eprintln!("không lưu được lịch sử mic: {e}");
+            log!("không lưu được lịch sử mic: {e}");
         }
     }
 }

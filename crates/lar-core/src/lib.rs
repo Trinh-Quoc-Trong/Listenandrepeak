@@ -2,6 +2,7 @@
 pub mod config;
 pub mod hotkey;
 pub mod ipc;
+pub mod log;
 pub mod mic;
 pub mod paths;
 pub mod text;

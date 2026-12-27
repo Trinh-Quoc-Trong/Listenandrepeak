@@ -1,4 +1,5 @@
 //! Nhận lệnh từ CLI và cửa sổ cài đặt qua Unix socket.
+use lar_core::log;
 use crate::{app::App, history::LIMIT};
 use anyhow::{Result, bail};
 use lar_core::{ipc::{Request, Response}, paths};
@@ -29,12 +30,12 @@ pub fn serve(app: Arc<App>, l: UnixListener) {
                 let app = app.clone();
                 thread::spawn(move || {
                     if let Err(e) = handle(&app, s) {
-                        eprintln!("lỗi kết nối: {e:#}");
+                        log!("lỗi kết nối: {e:#}");
                     }
                 });
             }
             Err(e) => {
-                eprintln!("lỗi socket: {e}");
+                log!("lỗi socket: {e}");
                 thread::sleep(Duration::from_millis(100));
             }
         }
@@ -58,6 +59,11 @@ fn handle(app: &Arc<App>, mut s: UnixStream) -> Result<()> {
 }
 
 fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
+    if !matches!(r, Request::Status | Request::History) {
+        // Chỉ tên lệnh: nội dung text không được vào log.
+        let s = format!("{r:?}");
+        log!("lệnh: {}", s.split([' ', '{']).next().unwrap_or(""));
+    }
     let r = match r {
         Request::ToggleSpeak => app.toggle_speak(),
         Request::Speak { text } => {

@@ -1,4 +1,5 @@
 //! Cohere Transcribe 2.0 qua transcribe.cpp. GPU (Vulkan) trước, CPU là dự phòng.
+use lar_core::log;
 use crate::models;
 use anyhow::{Context, Result, bail};
 use std::path::Path;
@@ -25,7 +26,7 @@ impl Stt {
                 }
                 match Self::open(f, Backend::Vulkan) {
                     Ok(s) => return Ok(s),
-                    Err(e) => eprintln!("không nạp được {} lên GPU: {e:#}", f.display()),
+                    Err(e) => log!("không nạp được {} lên GPU: {e:#}", f.display()),
                 }
             }
         }

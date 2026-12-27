@@ -1,3 +1,4 @@
+use lar_core::log;
 use anyhow::{Context, Result, bail};
 use lar_core::ipc::{self, Request, Response};
 use lar_daemon::{app::App, hotkeys, server, tray};
@@ -21,11 +22,13 @@ fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let req = match args.first().map(String::as_str) {
         Some("daemon") => {
+            lar_core::log::init();
+            log!("khởi động, phiên bản {}, pid {}", env!("CARGO_PKG_VERSION"), std::process::id());
             let l = server::listen()?;
             let app = App::start()?;
             tray::spawn(app.clone());
             if args.iter().any(|a| a == "--no-hotkeys") {
-                eprintln!("không đăng ký phím tắt");
+                log!("không đăng ký phím tắt");
             } else {
                 hotkeys::spawn(app.clone());
             }

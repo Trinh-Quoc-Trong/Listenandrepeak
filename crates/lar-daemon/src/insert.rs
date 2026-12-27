@@ -2,6 +2,7 @@
 //!
 //! GNOME Wayland không cho app nền chạm vào clipboard, nhưng Mutter đồng bộ clipboard với
 //! XWayland, nên ở đây dùng X11. Phím dán đi qua `/dev/uinput`.
+use lar_core::log;
 use anyhow::{Context, Result};
 use arboard::{Clipboard, GetExtLinux as _, LinuxClipboardKind::Primary, SetExtLinux as _};
 use evdev::{AttributeSet, EventType, InputEvent, KeyCode, uinput::VirtualDevice};
@@ -37,7 +38,7 @@ pub fn selected_text() -> Result<String> {
 impl Inserter {
     /// Đặt `LAR_NO_UINPUT` khi chạy thử, để không gửi phím vào cửa sổ đang dùng.
     pub fn new() -> Result<Inserter> {
-        let kbd = (if std::env::var_os("LAR_NO_UINPUT").is_some() { Err(anyhow::anyhow!("đã tắt")) } else { keyboard() }).map_err(|e| eprintln!("không tạo được bàn phím ảo: {e:#}")).ok();
+        let kbd = (if std::env::var_os("LAR_NO_UINPUT").is_some() { Err(anyhow::anyhow!("đã tắt")) } else { keyboard() }).map_err(|e| log!("không tạo được bàn phím ảo: {e:#}")).ok();
         Ok(Inserter { clip: Clipboard::new().context("không mở được clipboard")?, kbd })
     }
     pub fn can_paste(&self) -> bool {

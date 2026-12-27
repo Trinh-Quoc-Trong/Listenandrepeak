@@ -1,4 +1,5 @@
 //! Biểu tượng trên thanh trên cùng.
+use lar_core::log;
 use crate::app::App;
 use ksni::{MenuItem, blocking::TrayMethods, menu::StandardItem};
 use lar_core::ipc::State;
@@ -15,7 +16,7 @@ pub fn open_window() {
         Ok(mut c) => {
             thread::spawn(move || c.wait());
         }
-        Err(e) => eprintln!("không mở được cửa sổ: {e}"),
+        Err(e) => log!("không mở được cửa sổ: {e}"),
     }
 }
 
@@ -70,7 +71,7 @@ pub fn spawn(app: Arc<App>) {
                     h.update(|t| t.state = st);
                 }
             }
-            Err(e) => eprintln!("không có thanh biểu tượng: {e}"),
+            Err(e) => log!("không có thanh biểu tượng: {e}"),
         }
     });
 }

@@ -5,8 +5,43 @@
 //! việc autorepeat ngừng được xem là đã nhả phím.
 use std::time::Duration;
 
-/// Khoảng cách tối đa giữa hai `Pressed` của cùng một lần giữ (trễ autorepeat đầu tiên là 500 ms).
+/// Hết khoảng này mà không có `Pressed` mới thì chắc chắn phím đã được nhả.
 const REPEAT_GAP: Duration = Duration::from_millis(700);
+/// Autorepeat gửi `Pressed` cách nhau khoảng 30 ms. Người không bấm nhanh tới mức này.
+const FASTEST_HUMAN: Duration = Duration::from_millis(120);
+const DEFAULT_DELAY: Duration = Duration::from_millis(500);
+
+/// Phân biệt `Pressed` do autorepeat với `Pressed` do người bấm.
+///
+/// Không được dựa vào `Released`, vì nó không đến khi người dùng nhả Ctrl/Alt/Shift trước phím
+/// chính. Nếu chỉ lấy một ngưỡng thời gian chung thì các lần bấm dồn đều bị nuốt mất.
+struct Repeat {
+    last: Option<Duration>,
+    repeating: bool,
+    /// Trễ trước lần lặp đầu tiên, lấy từ cài đặt bàn phím của hệ thống.
+    delay: Duration,
+}
+impl Default for Repeat {
+    fn default() -> Self {
+        Repeat { last: None, repeating: false, delay: DEFAULT_DELAY }
+    }
+}
+impl Repeat {
+    /// `true` nếu lần này là autorepeat.
+    fn pressed(&mut self, now: Duration) -> bool {
+        let Some(gap) = self.last.replace(now).map(|l| now.saturating_sub(l)) else {
+            self.repeating = false;
+            return false;
+        };
+        let first = !self.repeating && gap.abs_diff(self.delay) <= Duration::from_millis(40);
+        self.repeating = first || gap <= FASTEST_HUMAN;
+        self.repeating
+    }
+    fn released(&mut self) {
+        self.last = None;
+        self.repeating = false;
+    }
+}
 /// Nhả trước mốc này là bấm nhanh: thu tiếp cho đến lần bấm sau.
 const TAP: Duration = Duration::from_millis(350);
 
@@ -22,13 +57,14 @@ pub struct PushToTalk {
     held: bool,
     started: Duration,
     last_press: Option<Duration>,
+    repeat: Repeat,
     /// Khoảng cách autorepeat đo được trong lần giữ này.
     interval: Option<Duration>,
 }
 
 impl PushToTalk {
     pub fn pressed(&mut self, now: Duration) -> Option<Action> {
-        let repeat = self.held && self.last_press.is_some_and(|l| now.saturating_sub(l) < REPEAT_GAP);
+        let repeat = self.repeat.pressed(now) && self.held;
         // Khoảng đầu tiên là trễ khởi động của autorepeat, không phải chu kỳ, nên có thể rất dài.
         let gap = self.last_press.map(|l| now.saturating_sub(l));
         self.interval = if repeat { gap } else { None };
@@ -45,8 +81,12 @@ impl PushToTalk {
             Some(Action::Stop)
         }
     }
+    pub fn set_delay(&mut self, d: Duration) {
+        self.repeat.delay = d;
+    }
     pub fn released(&mut self, now: Duration) -> Option<Action> {
         self.held = false;
+        self.repeat.released();
         if self.recording && now.saturating_sub(self.started) >= TAP {
             self.recording = false;
             return Some(Action::Stop);
@@ -78,15 +118,16 @@ impl PushToTalk {
 
 /// Bỏ autorepeat cho phím bật/tắt.
 #[derive(Default)]
-pub struct Debounce(Option<Duration>);
+pub struct Debounce(Repeat);
 impl Debounce {
+    pub fn new(delay: Duration) -> Debounce {
+        Debounce(Repeat { delay, ..Default::default() })
+    }
     pub fn pressed(&mut self, now: Duration) -> bool {
-        let fresh = self.0.is_none_or(|l| now.saturating_sub(l) >= REPEAT_GAP);
-        self.0 = Some(now);
-        fresh
+        !self.0.pressed(now)
     }
     pub fn released(&mut self) {
-        self.0 = None;
+        self.0.released();
     }
 }
 
@@ -144,6 +185,27 @@ mod tests {
         p.released(ms(50));
         p.reset();
         assert_eq!(p.pressed(ms(70_000)), Some(Start));
+    }
+    #[test]
+    fn bam_don_ma_khong_co_su_kien_nha_phim() {
+        // Nhả modifier trước: portal không báo nhả. Mỗi lần bấm vẫn phải có tác dụng.
+        let mut d = Debounce::default();
+        for t in [0, 350, 700, 1000, 1250, 1900, 2300] {
+            assert!(d.pressed(ms(t)), "lần bấm ở {t} ms bị nuốt");
+        }
+        let mut p = PushToTalk::default();
+        assert_eq!(p.pressed(ms(0)), Some(Start));
+        assert_eq!(p.pressed(ms(400)), Some(Stop));
+        assert_eq!(p.pressed(ms(800)), Some(Start));
+    }
+    #[test]
+    fn giu_phim_roi_nha_modifier_truoc_thi_lan_sau_van_nhan() {
+        let mut d = Debounce::new(ms(300));
+        assert!(d.pressed(ms(0)));
+        for t in (300..1000).step_by(30) {
+            assert!(!d.pressed(ms(t)), "autorepeat ở {t} ms");
+        }
+        assert!(d.pressed(ms(1200)));
     }
     #[test]
     fn debounce_cho_tts() {

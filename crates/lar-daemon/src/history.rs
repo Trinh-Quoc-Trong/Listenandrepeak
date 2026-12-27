@@ -2,6 +2,7 @@
 //!
 //! Mỗi bản có hai file: `<id>.opus` (audio) và `<id>.json` (text, giọng, độ dài).
 //! File `.json` được ghi sau cùng, nên bản nào có `.json` thì audio của nó đã đủ.
+use lar_core::log;
 use crate::clip::Clip;
 use anyhow::{Context, Result};
 use lar_core::{config::write_atomic, ipc::HistoryItem};
@@ -66,7 +67,7 @@ impl History {
                     h.items.push(m);
                 }
                 Err(e) => {
-                    eprintln!("bỏ bản đọc hỏng {id}: {e:#}");
+                    log!("bỏ bản đọc hỏng {id}: {e:#}");
                     let _ = fs::remove_file(&p);
                     let _ = fs::remove_file(&other);
                 }
@@ -160,7 +161,7 @@ impl History {
         m.at = now_ms() / 1000;
         let m = m.clone();
         if let Err(e) = self.write_meta(&m) {
-            eprintln!("không cập nhật được bản đọc: {e}");
+            log!("không cập nhật được bản đọc: {e}");
         }
         // Cùng một giây thì so theo `id`, nên phải đưa lên đầu trực tiếp.
         self.items.retain(|x| x.id != id);

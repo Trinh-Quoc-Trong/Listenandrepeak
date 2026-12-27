@@ -11,6 +11,7 @@ use crate::{
     tts::{Flow, Tts},
 };
 use anyhow::{Context, Result};
+use lar_core::log;
 use lar_core::{
     config::Config,
     hotkey::{Action, PushToTalk},
@@ -124,7 +125,13 @@ impl App {
 
     // ---- trạng thái ----
     pub fn edit<T>(&self, f: impl FnOnce(&mut Status) -> T) -> T {
-        let r = f(&mut self.status.lock().unwrap());
+        let mut s = self.status.lock().unwrap();
+        let old = s.state;
+        let r = f(&mut s);
+        if s.state != old {
+            log!("trạng thái: {old:?} → {:?}", s.state);
+        }
+        drop(s);
         self.changed.notify_all();
         r
     }
@@ -160,7 +167,7 @@ impl App {
         }
     }
     fn fail(&self, what: &str, e: &anyhow::Error) {
-        eprintln!("{what}: {e:#}");
+        log!("LỖI {what}: {e:#}");
         self.edit(|s| s.last_error = format!("{what}: {e:#}"));
         notify::show(what, &format!("{e:#}"));
     }
@@ -168,6 +175,7 @@ impl App {
     pub fn set_config(&self, c: Config) -> Result<()> {
         let c = c.sanitized();
         c.save(&paths::config_file()).context("không lưu được cài đặt")?;
+        log!("cài đặt mới: {c:?}");
         let old = self.edit(|s| std::mem::replace(&mut s.config, c.clone()));
         if old.voice != c.voice || old.tts_threads != c.tts_threads {
             let _ = self.speak_tx.send(Speak::Reload);
@@ -241,18 +249,20 @@ impl App {
         if was {
             self.stop_speak(); // im lặng ngay, rồi mới xem người dùng có bôi đen đoạn khác không
         }
-        match insert::selected_text() {
+        let sel = insert::selected_text();
+        log!("lệnh đọc: đang đọc = {was}, bôi đen = {:?} ký tự, lấy trong {} ms", sel.as_ref().map(|t| t.chars().count()).ok(), t0.elapsed().as_millis());
+        match sel {
             Ok(t) if t.trim().is_empty() => {
                 if !was {
                     notify::show("Chưa có gì để đọc", "Bôi đen một đoạn text rồi bấm lại.");
                 }
             }
-            Ok(t) if was && t == self.deck.lock().unwrap().seen => {}
+            Ok(t) if was && t == self.deck.lock().unwrap().seen => log!("không có đoạn bôi đen mới, nên dừng"),
             Ok(t) => {
                 self.deck.lock().unwrap().seen.clone_from(&t);
                 self.speak(&t, t0)?;
             }
-            Err(e) if was => eprintln!("không xem được đoạn bôi đen: {e:#}"),
+            Err(e) if was => log!("không xem được đoạn bôi đen: {e:#}"),
             Err(e) => self.fail("Không đọc được đoạn bôi đen", &e),
         }
         Ok(())
@@ -287,6 +297,7 @@ impl App {
                 }
             }
         };
+        log!("mở bản {}: {} ký tự, giọng {}, đã có {} ms, trọn vẹn = {}", clip.id, clip.text.chars().count(), clip.voice, clip.ready_ms(), clip.complete());
         self.history.lock().unwrap().touch(clip.id);
         self.play(clip, Some(t0))
     }
@@ -347,8 +358,10 @@ impl App {
     pub fn seek(&self, to: impl FnOnce(i64) -> i64) {
         self.with_deck(|d, _| {
             if let Some(c) = &d.clip {
-                let ms = to((d.frame as u64 * FRAME_MS) as i64).max(0) as u64;
+                let from = d.frame;
+                let ms = to((from as u64 * FRAME_MS) as i64).max(0) as u64;
                 d.frame = ((ms / FRAME_MS) as usize).min(c.frames());
+                log!("tua bản {}: {} → {} ms", c.id, from as u64 * FRAME_MS, d.frame as u64 * FRAME_MS);
             }
         });
     }
@@ -378,7 +391,7 @@ impl App {
             return;
         }
         if let Err(e) = self.history.lock().unwrap().save(c) {
-            eprintln!("{e:#}");
+            log!("{e:#}");
             self.edit(|s| s.last_error = format!("{e:#}"));
         }
         self.edit(|s| s.history_rev += 1);
@@ -443,9 +456,11 @@ impl App {
             }
             if let (Some(t0), Some(a)) = (d.t0, self.audio.first_sample_at()) {
                 d.t0 = None;
+                log!("có tiếng sau {} ms", a.saturating_duration_since(t0).as_millis());
                 self.edit(|s| s.tts_first_audio_ms = Some(a.saturating_duration_since(t0).as_millis() as u32));
             }
             if end {
+                log!("đã phát hết bản {}", clip.id);
                 d.playing = false;
                 self.edit(|s| if s.state == State::Speaking { s.state = State::Idle });
             } else {
@@ -525,6 +540,7 @@ impl App {
     }
     fn speak_chunk(&self, tts: &mut Tts, enc: &mut Encoder, c: &Arc<Clip>) -> Result<()> {
         let Some(text) = c.next_chunk() else { return Ok(()) };
+        let t0 = Instant::now();
         tts.set_voice(&c.voice)?;
         enc.reset()?;
         let mut bad = None;
@@ -543,6 +559,7 @@ impl App {
         }
         enc.finish_chunk(c)?;
         c.chunk_finished();
+        log!("bản {}: xong đoạn {}, có {} ms audio, tạo trong {} ms", c.id, c.chunks_done(), c.ready_ms(), t0.elapsed().as_millis());
         Ok(())
     }
     fn load_tts(&self, engine: &mut Option<Tts>, threads: &mut usize) {
@@ -555,6 +572,7 @@ impl App {
                 Tts::load(&self.models.join("zerotts"), &c.voice, c.tts_threads).map(|t| {
                     *engine = Some(t);
                     *threads = c.tts_threads;
+                    log!("đã nạp model đọc");
                 })
             }
         };
@@ -569,6 +587,9 @@ impl App {
     }
 
     // ---- nhập giọng nói ----
+    pub fn set_repeat_delay(&self, d: Duration) {
+        self.ptt.lock().unwrap().set_delay(d);
+    }
     pub fn dictate_pressed(&self) {
         let a = self.ptt.lock().unwrap().pressed(self.born.elapsed());
         self.dictate(a);
@@ -617,6 +638,7 @@ impl App {
             anyhow::bail!("model nhận dạng chưa sẵn sàng, hãy thử lại sau vài giây");
         }
         let mic = self.mics.lock().unwrap().choose(&pinned, unix()).context("không có mic nào đang kết nối")?;
+        log!("thu âm: mic {} ({:?})", mic.id, mic.kind);
         self.set_recording();
         let rec = self.audio.record(&mic.id);
         let _ = self.dict_tx.send(Dictate::Start { mic, rec, at: Instant::now() });
@@ -637,7 +659,7 @@ impl App {
     }
 
     fn dictate_loop(&self, rx: Receiver<Dictate>) {
-        let mut ins = Inserter::new().map_err(|e| eprintln!("{e:#}")).ok();
+        let mut ins = Inserter::new().map_err(|e| log!("{e:#}")).ok();
         let mut engine = None;
         let mut last = String::new();
         self.load_stt(&mut engine);
@@ -679,7 +701,10 @@ impl App {
             s.stt_backend = r.as_ref().map_or(String::new(), |s| s.backend.clone());
         });
         match r {
-            Ok(s) => *engine = Some(s),
+            Ok(s) => {
+                log!("đã nạp model nhận dạng: {}", s.backend);
+                *engine = Some(s)
+            }
             Err(e) => self.fail("Không nạp được model nhận dạng", &e),
         }
     }
@@ -750,6 +775,7 @@ impl App {
             notify::show("Mic đã ngắt kết nối", &mic.name);
         }
         let stopped = stop_at.unwrap_or_else(Instant::now);
+        log!("thu xong: {} ms audio, có tín hiệu = {heard}, mic rút = {lost}", pcm.len() * 1000 / REC_RATE as usize);
         if !heard {
             // Bấm nhầm rất ngắn thì không kết luận mic hỏng.
             if !lost && stopped.duration_since(started) > Duration::from_secs(2) {
@@ -762,11 +788,13 @@ impl App {
             self.cue(587.0);
         }
         if !stt::has_speech(&pcm) {
+            log!("không có tiếng nói");
             return Ok(());
         }
         self.mics.lock().unwrap().used(&mic.id, unix());
         self.edit(|s| s.state = State::Transcribing);
         let text = stt.run(&pcm, &cfg.stt_language)?;
+        log!("nhận dạng: {} ký tự, {} ms sau khi dừng", text.chars().count(), stopped.elapsed().as_millis());
         if text.is_empty() {
             return Ok(());
         }

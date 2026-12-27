@@ -2739,9 +2739,10 @@ dependencies = [
 
 [[package]]
 name = "lar-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
+ "chrono",
  "regex",
  "serde",
  "serde_json",
@@ -2750,7 +2751,7 @@ dependencies = [
 
 [[package]]
 name = "lar-daemon"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2776,7 +2777,7 @@ dependencies = [
 
 [[package]]
 name = "lar-ui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "anyhow",
  "lar-core",

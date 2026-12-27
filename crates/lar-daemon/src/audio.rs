@@ -1,4 +1,5 @@
 //! Một luồng PipeWire: phát, thu, và theo dõi mic cắm/rút.
+use lar_core::log;
 use anyhow::{Context, Result};
 use lar_core::mic::Kind;
 use pipewire as pw;
@@ -91,7 +92,7 @@ impl Audio {
                 let _ = ready_tx.send(Err(e));
             }
             // Mất kết nối PipeWire: thoát để systemd khởi động lại daemon.
-            eprintln!("luồng PipeWire đã dừng");
+            log!("luồng PipeWire đã dừng");
             std::process::exit(1);
         })?;
         ready_rx.recv_timeout(Duration::from_secs(5)).context("PipeWire không phản hồi")??;
@@ -233,7 +234,7 @@ fn run(
         core.add_listener_local()
             .error(move |id, _seq, res, msg| {
                 if id == 0 {
-                    eprintln!("PipeWire báo lỗi {res}: {msg}");
+                    log!("PipeWire báo lỗi {res}: {msg}");
                     ml.quit();
                 }
             })
@@ -255,6 +256,7 @@ fn run(
     let s = shared.clone();
     let _play_l = play
         .add_local_listener::<()>()
+        .state_changed(|_, _, old, new| log!("loa: {old:?} → {new:?}"))
         .process(move |st, _| {
             let Some(mut b) = st.dequeue_buffer() else { return };
             let want = b.requested() as usize;
@@ -356,7 +358,7 @@ fn run(
         }
         Cmd::Record { id, target, tx } => match open_capture(&c2, &target, tx) {
             Ok((s, l)) => drop(rec.borrow_mut().insert(id, (target, s, l))),
-            Err(e) => eprintln!("không mở được mic: {e:#}"),
+            Err(e) => log!("không mở được mic: {e:#}"),
         },
     });
 
@@ -398,9 +400,10 @@ fn open_capture(
     })?;
     let l = st
         .add_local_listener_with_user_data(Some(tx))
-        .state_changed(|_, tx, _, new| {
+        .state_changed(|_, tx, old, new| {
+            log!("mic: {old:?} → {new:?}");
             if let pw::stream::StreamState::Error(e) = &new {
-                eprintln!("mic báo lỗi: {e}");
+                log!("mic báo lỗi: {e}");
             }
             if matches!(new, pw::stream::StreamState::Error(_) | pw::stream::StreamState::Unconnected) {
                 *tx = None;
