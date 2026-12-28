@@ -83,7 +83,7 @@ def clip(which="clipboard"):
 
 
 def say(wav, wait=True):
-    p = subprocess.Popen(["pw-cat", "-p", "--target", "lar-feed", wav], stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(["paplay", "--device=lar-feed", wav], stderr=subprocess.DEVNULL)
     return p.wait() if wait else p
 
 
@@ -91,14 +91,14 @@ def record(seconds, cmd=None):
     """Thu từ loa ảo, trả về mảng numpy 48 kHz mono."""
     import numpy as np
     out = f"{BOX}/rec-{time.time_ns()}.raw"
-    p = subprocess.Popen(["pw-record", "--target", "lar-out", "-P", "stream.capture.sink=true", "--rate", "48000", "--channels", "1", "--format", "f32", "--raw", out], stderr=subprocess.DEVNULL)
+    p = subprocess.Popen(["parec", "--device=lar-out.monitor", "--latency-msec=10", "--rate=48000", "--channels=1", "--format=float32le", "--raw"], stdout=open(out, "wb"), stderr=subprocess.DEVNULL)
     time.sleep(0.4)
     if cmd:
         cmd()
     time.sleep(seconds)
-    p.send_signal(2)
+    p.terminate()
     p.wait()
-    return np.fromfile(out, dtype="float32")
+    return np.frombuffer(open(out, "rb").read()[: os.path.getsize(out) // 4 * 4], dtype="float32")
 
 
 def run(cases):

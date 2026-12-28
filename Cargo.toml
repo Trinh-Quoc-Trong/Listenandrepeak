@@ -4,7 +4,7 @@ members = ["crates/lar-core", "crates/lar-daemon", "crates/lar-ui"]
 exclude = ["spikes", "bench"]
 
 [workspace.package]
-version = "0.2.3"
+version = "0.3.0"
 edition = "2024"
 
 [workspace.dependencies]

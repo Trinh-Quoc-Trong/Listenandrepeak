@@ -102,6 +102,8 @@ pub struct App {
     models: PathBuf,
     /// Báo cho luồng phím tắt xin quyền lại.
     pub ask_hotkeys: tokio::sync::Notify,
+    /// Lệnh `lar key` chuyển phím vào đây.
+    pub key_tx: Mutex<Option<tokio::sync::mpsc::UnboundedSender<String>>>,
 }
 
 static GPU: OnceLock<bool> = OnceLock::new();
@@ -132,6 +134,7 @@ impl App {
             dict_tx,
             models: paths::models_dir(),
             ask_hotkeys: Default::default(),
+            key_tx: Mutex::default(),
         });
         let (a, b, c, d) = (app.clone(), app.clone(), app.clone(), app.clone());
         thread::Builder::new().name("speak".into()).spawn(move || a.speak_loop(speak_rx))?;

@@ -93,16 +93,9 @@ def threads_fds(d):
 
 
 def capture_streams():
-    """Số stream thu âm của lar còn mở trong PipeWire (mic chưa tắt nếu > 0)."""
-    import json
-    objs = json.loads(subprocess.run(["pw-dump"], capture_output=True, text=True, timeout=20).stdout)
-    n = 0
-    for o in objs:
-        pr = (o.get("info") or {}).get("props") or {}
-        if o.get("type") == "PipeWire:Interface:Node" and pr.get("media.class") == "Stream/Input/Audio" \
-                and pr.get("application.name", pr.get("node.name", "")).startswith("Listenandrepeak"):
-            n += 1
-    return n
+    """Số stream thu âm của lar còn mở (mic chưa tắt nếu > 0)."""
+    o = subprocess.run(["pactl", "list", "source-outputs"], capture_output=True, text=True, timeout=20, env={**os.environ, "LC_ALL": "C"}).stdout
+    return o.count('application.name = "Listenandrepeak"')
 
 
 def speaking(d, t=5):

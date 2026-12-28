@@ -78,8 +78,8 @@ impl Tts {
             let b = Session::builder(env)?;
             let b = b.with_optimization_level(GraphOptimizationLevel::Level3).map_err(|e| anyhow::anyhow!("{e}"))?;
             let b = b.with_intra_threads(threads).map_err(|e| anyhow::anyhow!("{e}"))?;
-            // Không để luồng quay chờ: daemon phải dùng gần 0% CPU khi rảnh.
-            let mut b = b.with_config_entry("session.force_spinning_stop", "1").map_err(|e| anyhow::anyhow!("{e}"))?;
+            // Không để luồng quay chờ: gần 0% CPU khi rảnh, và bớt 1/3 CPU khi đọc (chỉ chậm thêm 3 ms).
+            let mut b = b.with_config_entry("session.intra_op.allow_spinning", "0").map_err(|e| anyhow::anyhow!("{e}"))?;
             b.commit_from_file(&p).with_context(|| format!("không mở được {}", p.display()))
         };
         let meta: serde_json::Value =

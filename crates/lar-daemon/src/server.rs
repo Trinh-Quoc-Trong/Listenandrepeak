@@ -68,7 +68,7 @@ fn started(app: &Arc<App>, r: Result<()>) -> Result<()> {
 }
 
 fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
-    if !matches!(r, Request::Status | Request::History) {
+    if !matches!(r, Request::Status | Request::History | Request::Key { .. }) {
         // Chỉ tên lệnh: nội dung text không được vào log.
         let s = format!("{r:?}");
         log!("lệnh: {}", s.split([' ', '{']).next().unwrap_or(""));
@@ -117,6 +117,10 @@ fn run(app: &Arc<App>, r: Request, t0: Instant) -> Response {
             app.download();
             Ok(())
         }
+        Request::Key { id } => match &*app.key_tx.lock().unwrap() {
+            Some(tx) => tx.send(id).map_err(Into::into),
+            None => Err(anyhow::anyhow!("phím tắt đang tắt")),
+        },
         Request::BindHotkeys => {
             app.ask_hotkeys.notify_one();
             Ok(())

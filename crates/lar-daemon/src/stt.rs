@@ -2,7 +2,7 @@
 use lar_core::log;
 use crate::models;
 use anyhow::{Context, Result, bail};
-use std::path::Path;
+use std::{path::Path, sync::Once};
 use transcribe_cpp::{Backend, DeviceType, Model, ModelOptions, RunOptions, Session};
 
 /// Khoảng 2 s tiếng nói do ZeroTTS sinh ra, s16le 16 kHz mono.
@@ -14,9 +14,24 @@ pub struct Stt {
     gpu: bool,
 }
 
+/// Nạp các module tính toán nằm cạnh `libtranscribe`: thư viện tự chọn bản hợp với CPU của máy,
+/// và bỏ qua Vulkan nếu máy không có.
+fn init() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        if let Err(e) = transcribe_cpp::init_backends_default() {
+            log!("không nạp được module nhận dạng: {e}");
+        }
+        for d in transcribe_cpp::devices() {
+            log!("thiết bị nhận dạng: {} ({}, {:?})", d.description, d.kind, d.device_type);
+        }
+    });
+}
+
 impl Stt {
     /// `device`: "auto", "gpu" hoặc "cpu".
     pub fn load(dir: &Path, device: &str) -> Result<Stt> {
+        init();
         let big = dir.join(models::STT_GPU.path);
         let small = dir.join(models::STT_CPU.path);
         if device != "cpu" && has_gpu() {
@@ -69,6 +84,7 @@ impl Stt {
 
 /// Chỉ tính GPU rời: iGPU chạy model 2B chậm hơn CPU chạy bản Nano.
 pub fn has_gpu() -> bool {
+    init();
     transcribe_cpp::devices().iter().any(|d| d.kind == "vulkan" && matches!(d.device_type, DeviceType::Gpu))
 }
 

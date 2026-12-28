@@ -15,4 +15,8 @@ done
 export WAYLAND_DISPLAY=lar-wl DISPLAY=${D:-$XVFB}
 export XAUTHORITY=$(ls "$BOX"/run/.mutter-Xwaylandauth.* 2>/dev/null | head -1)
 dbus-update-activation-environment WAYLAND_DISPLAY DISPLAY XAUTHORITY
+# GNOME chưa có portal phím tắt (trước bản 48) thì phím tắt do gsd-media-keys giữ.
+if ! grep -qs GlobalShortcuts /usr/share/xdg-desktop-portal/portals/gnome.portal; then
+  /usr/libexec/gsd-media-keys >"$BOX/gsd.log" 2>&1 & M=$!; trap 'kill $M $G 2>/dev/null; wait $G 2>/dev/null' EXIT
+fi
 sleep 1; "$@"

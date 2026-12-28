@@ -1,6 +1,6 @@
 # Kế hoạch: Listenandrepeak
 
-Phiên bản 0.3, ngày 2026-12-27. Trạng thái: app 0.2.3 chạy trên Ubuntu, còn chờ thử với mic thật. Việc đang mở nằm trong [VIEC_CAN_LAM.md](VIEC_CAN_LAM.md).
+Phiên bản 0.3, ngày 2026-12-29. Trạng thái: app 0.3.0 chạy trên Ubuntu 22.04, 24.04 và 26.04, còn chờ thử với mic thật. Việc đang mở nằm trong [VIEC_CAN_LAM.md](VIEC_CAN_LAM.md).
 
 Nhãn dùng trong file:
 
@@ -72,20 +72,21 @@ Vulkan chạy được trên NVIDIA, AMD và Intel, nên app không cần CUDA h
 | Phần | Lựa chọn | Ghi chú |
 |---|---|---|
 | Giao diện | Slint 1.19, vẽ bằng CPU | License royalty-free yêu cầu hiện nhãn Slint, tab Cài đặt đã có |
-| Phím tắt | `ashpd`, portal `GlobalShortcuts` | Ubuntu hỏi một lần. Dự phòng: gán phím GNOME cho `lar speak` và `lar dictate` |
+| Phím tắt | Portal `GlobalShortcuts`, X11, hoặc phím tùy chỉnh của GNOME | App tự chọn, xem mục 4 |
 | Đọc text bôi đen | `arboard`, PRIMARY qua XWayland | Không dùng Ctrl+C, vì phím này dừng chương trình trong terminal |
 | Điền text | Ghi clipboard và PRIMARY, gửi Shift+Insert qua `/dev/uinput` | Không dùng portal `RemoteDesktop`, vì GNOME hiện biểu tượng điều khiển từ xa liên tục |
-| Audio | `pipewire` | `cpal` không cho chọn đúng mic và theo dõi cắm rút |
-| Nhận dạng | `transcribe-cpp` | |
-| Đọc | `ort` 2.0.0-rc.15 | Khóa đúng version |
+| Audio | `libpulse` | Chạy với PulseAudio (22.04) và PipeWire (từ 22.10). `cpal` không cho chọn đúng mic và theo dõi cắm rút |
+| Nhận dạng | `transcribe-cpp`, chế độ `dynamic-backends` | Gói có 14 bản cho các đời CPU và một bản Vulkan, app nạp bản hợp với máy |
+| Đọc | `ort` 2.0.0-rc.15, ONNX Runtime 1.31.1 của Microsoft | Khóa đúng version. Bản dựng sẵn của `ort` cần glibc 2.38 |
+| Đóng gói | Build trong Docker Ubuntu 22.04 | Gói chỉ cần glibc 2.35. Script dừng nếu có file cần bản mới hơn |
 | Biểu tượng trạng thái | `ksni` | GNOME cần extension AppIndicator |
 
 ## 4. Kiến trúc
 
 ```text
  Phím tắt ─► lar daemon (chạy nền, giữ sẵn model)
-               ├─ đọc:  text bôi đen → tách đoạn → ZeroTTS → nén Opus → đổi tốc độ → PipeWire
-               └─ nói:  PipeWire → lọc im lặng → Cohere → clipboard → Shift+Insert
+               ├─ đọc:  text bôi đen → tách đoạn → ZeroTTS → nén Opus → đổi tốc độ → libpulse
+               └─ nói:  libpulse → lọc im lặng → Cohere → clipboard → Shift+Insert
                     ▲
                     │ Unix socket, mỗi dòng một JSON
                     ▼
@@ -98,6 +99,21 @@ crates/lar-daemon   chương trình lar: daemon và CLI
 crates/lar-ui       cửa sổ: tab Đọc, Nói, Cài đặt
 packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 ```
+
+### Cách nhận phím tắt
+
+App chọn cách đầu tiên dùng được:
+
+| Cách | Khi nào | Giữ phím để nói |
+|---|---|---|
+| Portal | Màn hình nền có portal `GlobalShortcuts` (GNOME 48 trở lên) | Có |
+| X11 | Phiên X11. Nếu app khác đã giữ phím thì app chuyển sang cách GNOME. | Có, luôn biết lúc nhả phím |
+| GNOME | Phiên Wayland của Ubuntu 22.04 và 24.04. GNOME chạy `lar key <việc>`, lặp lại khi giữ. | Có, app biết đã nhả khi phím ngừng lặp và bạn im lặng 0,5 s |
+| Tự gán | Màn hình nền khác | Tùy màn hình nền có lặp lệnh khi giữ phím hay không |
+
+### Bộ đệm loa
+
+App để 30 ms audio ở máy chủ âm thanh, nên tiếng tắt khoảng 25 ms sau khi bấm dừng. Nếu máy không theo kịp và tiếng bị ngắt, app tự tăng dần đến 120 ms.
 
 ### Quy tắc hành vi
 
@@ -125,7 +141,7 @@ packaging/linux     systemd unit, .desktop, udev rule, script tạo .deb
 
 ## 5. Kiểm thử
 
-Mọi phép thử chạy trong môi trường tách hẳn khỏi phiên của bạn: PipeWire, D-Bus, X11, clipboard và lịch sử riêng.
+Mọi phép thử chạy trong môi trường tách hẳn khỏi phiên của bạn: máy chủ âm thanh, D-Bus, X11, clipboard và lịch sử riêng.
 
 | Lệnh | Kiểm tra |
 |---|---|
@@ -134,6 +150,10 @@ Mọi phép thử chạy trong môi trường tách hẳn khỏi phiên của b�
 | `tests/sandbox.sh python3 tests/ui.py` | 12 thao tác chuột và phím trên cửa sổ thật |
 | `tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py` | Hai phím tắt: bấm, giữ, chạm phím khác khi đang nói |
 | `MONITOR2=1440x1000 tests/sandbox.sh tests/gnome.sh python3 tests/monitors.py` | Kéo cửa sổ giữa hai màn hình khác tỉ lệ |
+| `tests/sandbox.sh tests/x11.sh python3 tests/hotkeys.py` | Phím tắt trong phiên X11 |
+| `tests/sandbox.sh tests/gnome.sh python3 tests/upgrade.py` | Thay phím GNOME của bản cũ, giữ phím bạn đã chọn (22.04, 24.04) |
+| `tests/sandbox.sh python3 tests/tail.py` | Tiếng còn lại sau khi bấm dừng |
+| `tests/distro/run.sh <22.04, 24.04 hoặc 26.04> <lệnh ở trên>` | Cài `.deb` vào đúng bản Ubuntu đó rồi thử. Đặt `GPU=0` để thử máy không có GPU |
 | `tests/sandbox.sh python3 tests/attack.py <nhóm>` | Bấm dồn dập, dữ liệu hỏng, rút mic, tắt PipeWire, đầy ổ đĩa |
 
 ## 6. Rủi ro

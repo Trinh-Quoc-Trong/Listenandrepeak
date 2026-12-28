@@ -1,6 +1,6 @@
 # Việc cần làm
 
-Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm chứng.
+Cập nhật: 2026-12-29. Đánh dấu `[x]` khi đã làm **và** đã kiểm chứng.
 
 ## Cần người dùng
 
@@ -9,6 +9,7 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 - [ ] Nghe 8 giọng và chọn giọng.
 - [ ] Quyết định: có gỡ AgentMemory khỏi máy không (repo Tennosh0 đã bỏ).
 - [ ] Trước khi công khai repo: chọn license cho mã nguồn, và quyết định có giữ email trong lịch sử git không.
+- [ ] Cài 0.3.0 trên máy Ubuntu 22.04, thử mic thật và loa thật. Các phép thử 22.04 và 24.04 mới chạy trong Docker.
 
 ## Để sau
 
@@ -21,9 +22,17 @@ Cập nhật: 2026-12-27. Đánh dấu `[x]` khi đã làm **và** đã kiểm c
 - [ ] Nhận dạng từ Anh nói lướt trong câu Việt: hiện đúng 71,6% trên video công nghệ. Hướng thử: danh sách thuật ngữ riêng của bạn.
 - [ ] Đo WER trên giọng của bạn.
 - [ ] Tự quantize ZeroTTS từ weights gốc trước khi phát hành.
-- [ ] Bản cho Ubuntu cũ hơn 26.04 (gói hiện cần glibc 2.43), Linux khác (KDE, X11), rồi Windows, macOS.
+- [ ] Thử trên KDE. Sau đó là Linux khác, máy ARM, Windows, macOS.
 
 ## Đã xong
+
+### 0.3.0
+
+- [x] Một file `.deb` chạy trên Ubuntu 22.04, 24.04 và 26.04.
+- [x] Âm thanh chạy với cả PulseAudio và PipeWire, không cần cầu nối.
+- [x] Phím tắt chạy qua portal, X11 hoặc GNOME. Giữ phím để nói chạy được ở cả ba.
+- [x] App không còn bị build riêng cho CPU của máy build.
+- [x] Đọc tốn CPU như bản cũ dù đổi ONNX Runtime (0,65 giây CPU cho mỗi giây audio).
 
 ### 0.2.3
 

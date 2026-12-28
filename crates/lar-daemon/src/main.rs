@@ -15,6 +15,7 @@ const HELP: &str = "Cách dùng: lar <lệnh>
   last            chép lại câu vừa nói vào clipboard
   status          in trạng thái dạng JSON
   hotkeys         xin Ubuntu cho dùng phím tắt
+  key <speak|dictate>  như bấm phím tắt; gán lệnh này cho một phím nếu app không tự gán được
   download        tải các model còn thiếu
   window          mở cửa sổ cài đặt";
 
@@ -51,6 +52,7 @@ fn main() -> Result<()> {
         Some("history") => Request::History,
         Some("play") if args.len() == 2 => Request::Play { id: args[1].parse().context("id không đúng")? },
         Some("hotkeys") => Request::BindHotkeys,
+        Some("key") if args.len() == 2 => Request::Key { id: args[1].clone() },
         Some("dictate") => Request::ToggleDictate,
         Some("last") => Request::CopyLast,
         Some("status") => Request::Status,

@@ -28,6 +28,8 @@ pub enum Request {
     ClearHistory,
     /// Xin Ubuntu cho dùng phím tắt, khi lần trước bị từ chối.
     BindHotkeys,
+    /// Một lần nhấn phím tắt, do màn hình nền chạy `lar key` gửi tới.
+    Key { id: String },
     /// Bắt đầu thu, hoặc dừng thu rồi điền text.
     ToggleDictate,
     /// Chép lại câu vừa nói vào clipboard, khi lần dán bị hụt.

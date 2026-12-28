@@ -1,10 +1,11 @@
-"""Phím tắt thật qua portal, trong GNOME ảo: tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py [thư mục ảnh]
+"""Phím tắt thật, trong GNOME ảo: tests/sandbox.sh tests/gnome.sh python3 tests/hotkeys.py [thư mục ảnh]
+Trong X11: tests/sandbox.sh tests/x11.sh python3 tests/hotkeys.py
 Đặt OLD=<lar 0.1.1> để thử cả việc nâng cấp từ bản có 5 phím."""
 from box import *
-from keys import Keys, shot
+from keys import Keys, XKeys, shot
 
 SHOTS = sys.argv[1] if len(sys.argv) > 1 else BOX
-k = Keys()
+k = XKeys() if os.environ.get("XDG_SESSION_TYPE") == "x11" else Keys()
 MOD = ("shift", "ctrl", "alt")
 bad = 0
 
@@ -170,5 +171,6 @@ talk("giữ phím đọc 1,3 s giữa câu", press("s", 1.3))
 for i in range(3):
     talk(f"nhả Ctrl/Alt/Shift trước, lần {i}", release=D)
 d.stop()
+print("\n".join(l for l in d.log().splitlines() if "cách nhận" in l))
 print("\n".join(l for l in d.log().splitlines() if "phím" in l)[-600:])
 sys.exit(bad > 0)

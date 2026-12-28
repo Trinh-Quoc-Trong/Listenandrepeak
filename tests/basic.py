@@ -26,6 +26,7 @@ def seek():
     assert 1900 <= a <= 2150 and 850 <= b - a <= 1150, (a, b)
     d.ok("stop_speak")
     c = d.st["player"]["pos_ms"]
+    time.sleep(0.1)  # khoảng 25 ms audio đã nằm ở máy chủ âm thanh; tests/tail.py đo riêng phần này
     x = record(0.6)
     assert peak(x) < 1e-3 and d.st["player"]["pos_ms"] == c, (peak(x), c)
     d.ok("resume")

@@ -1,47 +1,123 @@
-//! Phím tắt toàn cục qua portal GlobalShortcuts.
-use lar_core::log;
-use crate::{app::App, notify};
-use ashpd::desktop::{
-    CreateSessionOptions,
-    global_shortcuts::{BindShortcutsOptions, GlobalShortcuts, NewShortcut},
-};
-use futures_util::StreamExt;
-use lar_core::hotkey::{Press, TapHold};
-use std::{sync::Arc, thread, time::Duration};
+//! Phím tắt toàn cục. Có ba cách nhận phím, app chọn theo máy:
+//! - `portal`: GNOME 48 trở lên, KDE Plasma. Ubuntu hỏi người dùng một lần.
+//! - `x11`: bắt phím trực tiếp, chỉ có trong phiên X11.
+//! - `gnome`: GNOME Wayland cũ (Ubuntu 24.04). GNOME giữ phím và chạy `lar key <việc>`.
+mod gnome;
+mod portal;
+mod x11;
 
-/// (id, mô tả hiện trong hộp thoại của Ubuntu, phím gợi ý). Chỉ hai phím: bấm và giữ làm
+use crate::{app::App, notify};
+use lar_core::{
+    hotkey::{Press, TapHold},
+    log,
+};
+use std::{
+    sync::Arc,
+    thread,
+    time::{Duration, Instant},
+};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+
+/// (id, mô tả hiện trong cài đặt của Ubuntu, phím gợi ý). Chỉ hai phím: bấm và giữ làm
 /// các việc khác nhau, thay cho nhiều phím phải nhớ.
 const KEYS: [(&str, &str, &str); 2] = [
     ("speak", "Đọc: bấm để đọc, dừng, nghe tiếp; giữ để lùi 10 giây", "CTRL+ALT+SHIFT+s"),
     ("dictate", "Nói: giữ để nói, hoặc bấm để bật và tắt", "CTRL+ALT+SHIFT+d"),
 ];
+const DENIED: &str = "Phím tắt chưa được cho phép";
 
 enum End {
     Denied,
-    PortalGone,
+    /// Đăng ký lại từ đầu.
+    Again,
+}
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Way {
+    Portal,
+    X11,
+    Gnome,
+    Manual,
+}
+
+/// Xem file khai báo của portal thay vì hỏi portal: lúc vừa đăng nhập, portal có thể chưa chạy.
+fn has_portal(desktop: &str) -> bool {
+    let dirs = std::env::var("XDG_DATA_DIRS").unwrap_or_else(|_| "/usr/local/share:/usr/share".into());
+    dirs.split(':')
+        .filter_map(|d| std::fs::read_dir(format!("{d}/xdg-desktop-portal/portals")).ok())
+        .flatten()
+        .flatten()
+        .filter_map(|e| std::fs::read_to_string(e.path()).ok())
+        .any(|f| portal_file_fits(&f, desktop))
+}
+fn portal_file_fits(file: &str, desktop: &str) -> bool {
+    let get = |k: &str| file.lines().find_map(|l| l.strip_prefix(k)?.trim_start().strip_prefix('=')).unwrap_or("");
+    get("Interfaces").contains(".GlobalShortcuts") && get("UseIn").split(';').any(|u| !u.is_empty() && desktop.split(':').any(|d| d.eq_ignore_ascii_case(u.trim())))
+}
+
+fn choose() -> Way {
+    let var = |k| std::env::var(k).unwrap_or_default();
+    let desktop = var("XDG_CURRENT_DESKTOP");
+    let x11 = match var("XDG_SESSION_TYPE").as_str() {
+        "x11" => true,
+        "wayland" => false,
+        _ => var("WAYLAND_DISPLAY").is_empty() && !var("DISPLAY").is_empty(),
+    };
+    let way = if has_portal(&desktop) {
+        Way::Portal
+    } else if x11 {
+        Way::X11
+    } else if gnome::available() {
+        Way::Gnome
+    } else {
+        Way::Manual
+    };
+    log!("cách nhận phím: {way:?} (màn hình: {}, X11 = {x11})", if desktop.is_empty() { "không rõ" } else { &desktop });
+    way
 }
 
 pub fn spawn(app: Arc<App>) {
+    let (tx, mut cmd) = unbounded_channel();
+    *app.key_tx.lock().unwrap() = Some(tx);
     thread::Builder::new()
         .name("hotkeys".into())
         .spawn(move || {
             let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("tokio");
             rt.block_on(async {
-                // Phải là lời gọi portal đầu tiên của tiến trình.
-                if let Err(e) = ashpd::register_host_app(lar_core::APP_ID.try_into().expect("app id")).await {
-                    log!("portal không nhận app id: {e}");
+                let mut way = choose();
+                if way == Way::Portal {
+                    // Phải là lời gọi portal đầu tiên của tiến trình.
+                    if let Err(e) = ashpd::register_host_app(lar_core::APP_ID.try_into().expect("app id")).await {
+                        log!("portal không nhận app id: {e}");
+                    }
+                }
+                if way != Way::Gnome {
+                    gnome::remove(); // của bản cũ, hoặc còn lại sau khi nâng cấp Ubuntu
                 }
                 loop {
-                    match session(&app).await {
+                    let r = match way {
+                        Way::Portal => portal::session(&app, &mut cmd).await,
+                        Way::X11 => x11::session(&app, &mut cmd).await,
+                        Way::Gnome => gnome::session(&app, &mut cmd).await,
+                        Way::Manual => manual(&app, &mut cmd).await,
+                    };
+                    match r {
                         Ok(End::Denied) => {
                             log!("phím tắt bị từ chối");
-                            app.edit(|s| s.last_error = "Phím tắt chưa được cho phép".into());
-                            notify::show("Phím tắt chưa được cho phép", "Mở Listenandrepeak, vào Cài đặt và bấm Thiết lập phím tắt.");
+                            app.edit(|s| s.last_error = DENIED.into());
+                            notify::show(DENIED, "Mở Listenandrepeak, vào Cài đặt và bấm Thiết lập phím tắt.");
                             app.ask_hotkeys.notified().await;
                             continue;
                         }
-                        Ok(End::PortalGone) => log!("portal khởi động lại, đăng ký lại phím tắt"),
-                        Err(e) => log!("lỗi phím tắt: {e:#}"),
+                        Ok(End::Again) => log!("đăng ký lại phím tắt"),
+                        Err(e) => {
+                            log!("lỗi phím tắt: {e:#}");
+                            if way == Way::X11 && gnome::available() {
+                                way = Way::Gnome;
+                                log!("chuyển sang phím tắt của GNOME");
+                                continue;
+                            }
+                        }
                     }
                     app.edit(|s| s.hotkeys.clear());
                     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -51,70 +127,79 @@ pub fn spawn(app: Arc<App>) {
         .expect("tạo luồng phím tắt");
 }
 
-async fn session(app: &Arc<App>) -> anyhow::Result<End> {
-    let bus = zbus::Connection::session().await?;
-    let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
-    let mut owner = dbus.receive_name_owner_changed_with_args(&[(0, "org.freedesktop.portal.Desktop")]).await?;
-
-    let portal = GlobalShortcuts::new().await?;
-    let session = portal.create_session(CreateSessionOptions::default()).await?;
-    let mut on = portal.receive_activated().await?;
-    let mut off = portal.receive_deactivated().await?;
-    let mut closed = session.receive_closed().await?;
-    let mut changed = portal.receive_shortcuts_changed().await?;
-    let new: Vec<NewShortcut> = KEYS.iter().map(|(id, what, key)| NewShortcut::new(*id, *what).preferred_trigger(*key)).collect();
-    let bound = match portal.bind_shortcuts(&session, &new, None, BindShortcutsOptions::default()).await?.response() {
-        Ok(b) => b,
-        Err(ashpd::Error::Response(_)) => return Ok(End::Denied),
-        Err(e) => return Err(e.into()),
-    };
-    let show = |l: &[ashpd::desktop::global_shortcuts::Shortcut]| {
-        let v = l.iter().map(|s| (s.id().to_owned(), pretty(s.trigger_description()))).collect();
-        app.edit(|s| s.hotkeys = v);
-    };
-    show(bound.shortcuts());
-    log!("phím tắt được phép: {:?}", bound.shortcuts().iter().map(|s| (s.id(), s.trigger_description())).collect::<Vec<_>>());
-    if !bound.shortcuts().is_empty() {
-        app.edit(|s| if s.last_error == "Phím tắt chưa được cho phép" { s.last_error.clear() });
-    }
-
-    let delay = repeat_delay();
-    app.set_repeat_delay(delay);
-    let mut read = TapHold::new(delay);
-    let t0 = std::time::Instant::now();
-    let mut watch = false;
+/// Không có cách nào tự động: người dùng tự gán phím cho lệnh `lar key`.
+async fn manual(app: &Arc<App>, cmd: &mut UnboundedReceiver<String>) -> anyhow::Result<End> {
+    app.edit(|s| s.last_error = "Hãy tự gán phím tắt".into());
+    notify::show("Hãy tự gán phím tắt", "Trong cài đặt bàn phím, tạo hai phím chạy lệnh: lar key speak và lar key dictate.");
+    let mut keys = Keys::new(app, repeat_delay(), false);
     loop {
         tokio::select! {
-            Some(e) = on.next() => match { log!("phím {}: nhấn", e.shortcut_id()); e.shortcut_id() } {
-                "dictate" => {
-                    app.dictate_pressed();
-                    watch = true;
-                }
-                "speak" => act(app, read.pressed(t0.elapsed())),
-                _ => {}
-            },
-            Some(e) = off.next() => match { log!("phím {}: nhả", e.shortcut_id()); e.shortcut_id() } {
-                "dictate" => app.dictate_released(),
-                "speak" => read.released(),
-                _ => {}
-            },
-            Some(e) = changed.next() => show(e.shortcuts()),
-            _ = tokio::time::sleep(Duration::from_millis(50)), if watch || read.waiting() => {
-                act(app, read.tick(t0.elapsed()));
-                watch = watch && app.dictate_tick();
-            }
-            Some(_) = closed.next() => {
-                log!("portal đã đóng phiên phím tắt");
-                return Ok(End::PortalGone);
-            }
-            Some(_) = owner.next() => return Ok(End::PortalGone),
-            _ = app.ask_hotkeys.notified() => {
-                let _ = session.close().await;
-                return Ok(End::PortalGone);
-            }
-            else => return Ok(End::PortalGone),
+            Some(id) = cmd.recv() => keys.down(&id),
+            _ = keys.wait() => keys.tick(),
         }
     }
+}
+
+/// Biến nhấn và nhả phím thành việc, giống nhau cho mọi cách nhận phím.
+struct Keys<'a> {
+    app: &'a Arc<App>,
+    read: TapHold,
+    t0: Instant,
+    /// Đang giữ phím nói, và cách nhận phím này có thể không báo lúc nhả.
+    watch: bool,
+    sure_release: bool,
+    last: (String, Instant),
+}
+
+impl Keys<'_> {
+    /// `sure_release`: luôn được báo khi phím được nhả.
+    fn new(app: &Arc<App>, delay: Duration, sure_release: bool) -> Keys<'_> {
+        app.set_repeat_delay(delay);
+        Keys { app, read: TapHold::new(delay), t0: Instant::now(), watch: false, sure_release, last: (String::new(), Instant::now()) }
+    }
+    fn down(&mut self, id: &str) {
+        // Giữ phím sinh khoảng 30 lần nhấn mỗi giây: chỉ ghi lần đầu.
+        if self.last.0 != id || self.last.1.elapsed() > Duration::from_millis(200) {
+            log!("phím {id}: nhấn");
+        }
+        self.last = (id.to_owned(), Instant::now());
+        match id {
+            "dictate" => {
+                self.app.dictate_pressed();
+                self.watch = !self.sure_release;
+            }
+            "speak" => act(self.app, self.read.pressed(self.t0.elapsed())),
+            _ => {}
+        }
+    }
+    fn up(&mut self, id: &str) {
+        log!("phím {id}: nhả");
+        match id {
+            "dictate" => self.app.dictate_released(),
+            "speak" => self.read.released(),
+            _ => {}
+        }
+    }
+    /// Xong khi đến lúc gọi `tick`; không bao giờ xong nếu không có gì phải theo dõi.
+    fn wait(&self) -> impl Future<Output = ()> + use<> {
+        let on = self.watch || self.read.waiting();
+        async move {
+            if on { tokio::time::sleep(Duration::from_millis(50)).await } else { std::future::pending().await }
+        }
+    }
+    fn tick(&mut self) {
+        act(self.app, self.read.tick(self.t0.elapsed()));
+        self.watch = self.watch && self.app.dictate_tick();
+    }
+}
+
+fn show(app: &App, keys: Vec<(String, String)>) {
+    app.edit(|s| {
+        s.hotkeys = keys;
+        if s.last_error == DENIED {
+            s.last_error.clear();
+        }
+    });
 }
 
 /// Trễ autorepeat trong cài đặt bàn phím của GNOME, dạng "uint32 500".
@@ -139,7 +224,8 @@ fn act(app: &Arc<App>, p: Option<Press>) {
 
 /// "Press <Shift><Control><Alt>s" → "Ctrl + Alt + Shift + S".
 fn pretty(s: &str) -> String {
-    let mut key = s.strip_prefix("Press ").unwrap_or(s);
+    let plain = s.replace("<Primary>", "<Control>");
+    let mut key = plain.strip_prefix("Press ").unwrap_or(&plain);
     let mut mods = [("<Super>", "Super", false), ("<Control>", "Ctrl", false), ("<Alt>", "Alt", false), ("<Shift>", "Shift", false)];
     while let Some(m) = mods.iter_mut().find(|m| key.starts_with(m.0)) {
         key = &key[m.0.len()..];
@@ -156,7 +242,7 @@ fn pretty(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::pretty;
+    use super::{portal_file_fits, pretty};
     #[test]
     fn ten_phim_de_doc() {
         assert_eq!(pretty("Press <Shift><Control><Alt>s"), "Ctrl + Alt + Shift + S");
@@ -164,5 +250,14 @@ mod tests {
         assert_eq!(pretty("Press F9"), "F9");
         assert_eq!(pretty("Nhấn <Hyper>x"), "Nhấn <Hyper>x");
         assert_eq!(pretty(""), "");
+        assert_eq!(pretty("<Primary><Shift><Alt>d"), "Ctrl + Alt + Shift + D");
+    }
+    #[test]
+    fn chi_dung_portal_cua_dung_man_hinh() {
+        let moi = "[portal]\nInterfaces=org.freedesktop.impl.portal.Access;org.freedesktop.impl.portal.GlobalShortcuts;\nUseIn=gnome\n";
+        assert!(portal_file_fits(moi, "ubuntu:GNOME"));
+        assert!(!portal_file_fits(moi, "KDE"));
+        assert!(!portal_file_fits(moi, ""));
+        assert!(!portal_file_fits("[portal]\nInterfaces=org.freedesktop.impl.portal.Access;\nUseIn=gnome\n", "ubuntu:GNOME"));
     }
 }

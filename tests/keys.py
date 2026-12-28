@@ -1,5 +1,5 @@
 """Bàn phím ảo của Mutter, chỉ dùng trong tests/gnome.sh."""
-import time
+import os, subprocess, time
 from gi.repository import Gio, GLib
 
 KEY = dict(ctrl=29, alt=56, shift=42, super=125, s=31, d=32, a=30, z=44, x=45, r=19, enter=28, tab=15, esc=1, v=47, space=57)
@@ -38,6 +38,19 @@ class Keys:
             self.key(k, False)
 
 
+class XKeys(Keys):
+    """Bàn phím ảo XTEST, cho phiên X11 trong sandbox."""
+
+    def __init__(self):
+        pass
+
+    def key(self, k, down):
+        subprocess.run(["xdotool", "keydown" if down else "keyup", str(KEY[k] + 8)], check=True)
+        time.sleep(0.012)
+
+
 def shot(path):
+    if os.environ.get("XDG_SESSION_TYPE") == "x11":
+        return
     bus = Gio.bus_get_sync(Gio.BusType.SESSION)
     bus.call_sync("org.gnome.Shell.Screenshot", "/org/gnome/Shell/Screenshot", "org.gnome.Shell.Screenshot", "Screenshot", GLib.Variant("(bbs)", (False, False, path)), None, 0, 8000, None)

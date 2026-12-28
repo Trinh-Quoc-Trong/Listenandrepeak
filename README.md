@@ -15,16 +15,27 @@ Khi đang đọc, bôi đen đoạn khác rồi bấm phím đọc thì app chuy
 
 Mở **Listenandrepeak** từ danh sách ứng dụng để tua, nghe lại các bản đã đọc, chọn giọng và chọn mic.
 
-## Cài trên Ubuntu 26.04
+## Cài trên Ubuntu
 
-1. Cài [Rust](https://rustup.rs) và thư viện cần để build: `sudo apt install clang libclang-dev ninja-build glslc spirv-headers libvulkan-dev libpipewire-0.3-dev libdbus-1-dev libxkbcommon-dev libfontconfig-dev libssl-dev`
-2. Tạo gói: `packaging/linux/build-deb.sh`
-3. Cài gói: `sudo apt install ./dist/listenandrepeak_*_amd64.deb`
-4. Đăng xuất rồi đăng nhập lại. App tự chạy nền từ đây.
-5. Mở **Listenandrepeak** và bấm **Tải model** (tối đa 2,5 GB).
-6. Vào **Cài đặt**, bấm **Thiết lập phím tắt**, rồi đồng ý trong hộp thoại của Ubuntu.
+Một gói `.deb` dùng cho Ubuntu Desktop 22.04, 24.04 và 26.04, CPU Intel hoặc AMD 64-bit.
 
-App dùng GPU qua Vulkan nếu máy có GPU rời. Nếu không có, app chạy bằng CPU với model nhỏ hơn.
+1. Tạo gói. Máy build cần Docker: `packaging/linux/build-deb.sh`
+2. Cài gói: `sudo apt install ./dist/listenandrepeak_*_amd64.deb`
+3. Đăng xuất rồi đăng nhập lại. App tự chạy nền từ đây.
+4. Mở **Listenandrepeak** và bấm **Tải model** (tối đa 2,5 GB).
+5. Trên Ubuntu 26.04: đồng ý khi Ubuntu hỏi về phím tắt. Ubuntu 22.04 và 24.04 không hỏi.
+
+App tự chọn cách chạy hợp với máy:
+
+| | App chọn |
+|---|---|
+| Có GPU rời | Nhận dạng bằng model lớn trên GPU, qua Vulkan |
+| Không có GPU rời | Nhận dạng bằng model nhỏ hơn trên CPU |
+| CPU đời cũ hoặc mới | Bản tính toán hợp với CPU đó |
+| Ubuntu 26.04 | Phím tắt qua cổng của hệ thống |
+| Phiên X11 | App bắt phím trực tiếp |
+| Ubuntu 22.04 và 24.04, phiên Wayland | Phím tắt tùy chỉnh của GNOME. Đổi phím trong Settings → Keyboard. |
+| Màn hình nền khác | Bạn tự gán phím cho `lar key speak` và `lar key dictate` |
 
 ## Khi có lỗi
 
